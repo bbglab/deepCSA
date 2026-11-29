@@ -1,13 +1,13 @@
 process PLOT_OMEGA_VS_GLOBAL_VS_DNDSCV {
 
     tag "all_samples"
-    label 'process_low'
+    label 'cpu_low'
     label 'deepcsa_core'
 
     input:
     path (all_omegas)
-    path (all_omegas_globalloc)
-    path (dndscv_cv)
+    path (all_omegas_globalloc) , stageAs : "all_omegas_globalloc.tsv"
+    path (dndscv_cv)            , stageAs : "dndscv_cv.tsv"
     path (compiled_flagged)
     path (groups_json)
 

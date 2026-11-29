@@ -96,15 +96,17 @@ include { CUSTOM_DUMPSOFTWAREVERSIONS                       } from '../modules/n
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-include { MAF_2_VCF                     as INPUTMAF2VCF             } from '../modules/local/maf2vcf/main'
-include { TABLE_2_GROUP                 as TABLE2GROUP              } from '../modules/local/table2groups/main'
-include { ANNOTATE_DEPTHS               as ANNOTATEDEPTHS           } from '../modules/local/annotatedepth/main'
-include { DOWNSAMPLE_DEPTHS             as DOWNSAMPLEDEPTHS         } from '../modules/local/downsample/depths/main'
+include { MAF_2_VCF                     as INPUTMAF2VCF                 } from '../modules/local/maf2vcf/main'
+include { TABLE_2_GROUP                 as TABLE2GROUP                  } from '../modules/local/table2groups/main'
+include { ANNOTATE_DEPTHS               as ANNOTATEDEPTHS               } from '../modules/local/annotatedepth/main'
+include { DOWNSAMPLE_DEPTHS             as DOWNSAMPLEDEPTHS             } from '../modules/local/downsample/depths/main'
 include { DOWNSAMPLE_DEPTHS             as DOWNSAMPLEDEPTHSALLSAMPLES   } from '../modules/local/downsample/depths/main'
 
 include { TABIX_BGZIPTABIX_QUERY        as QUERYMUTATIONSEXONS          } from '../modules/nf-core/tabix/bgziptabixquery/main'
 
 include { ANALYZE_DEPTHS_GROUPS         as ANALYZEDEPTHSGROUPS          } from '../modules/local/analyzedepths/main'
+
+include { VAF_SMOOTHING                 as VAFSMOOTHING                 } from '../modules/local/vaf_smoothing/main'
 
 include { SELECT_MUTDENSITIES           as SYNMUTDENSITY                } from '../modules/local/select_mutdensity/main'
 include { SELECT_MUTDENSITIES           as SYNMUTREADSDENSITY           } from '../modules/local/select_mutdensity/main'
@@ -188,6 +190,10 @@ workflow DEEPCSA {
               "Please set '--use_custom_depths true' and provide '--custom_depths_table <path>'."
     }
 
+    if (params.omega_covariates && !params.omega) {
+        error "ERROR: '--omega_covariates' requires '--omega true' because it reuses omega preprocessing outputs."
+    }
+
     // SUBWORKFLOW: Read in samplesheet, validate and stage input files
     if ( params.input_maf && params.use_custom_depths ) {
         channel.fromPath( params.input_maf, checkIfExists: true)
@@ -223,6 +229,12 @@ workflow DEEPCSA {
     grouping_definitions = TABLE2GROUP.out.json_samples.concat(TABLE2GROUP.out.json_groups).concat(TABLE2GROUP.out.json_allgroups).collect()
 
     // Load group keys from JSON file in 'groups' channel
+    TABLE2GROUP.out.json_samples.map { json_path ->
+        def json = file(json_path).text
+        groovy.json.JsonSlurper.newInstance().parseText(json).keySet()
+    }.flatten().unique()
+    .set { samples_keys_ch } // this is a channel that contains only the group names as elements of the channel
+
     TABLE2GROUP.out.json_groups.map { json_path ->
         def json = file(json_path).text
         groovy.json.JsonSlurper.newInstance().parseText(json).keySet()
@@ -316,28 +328,19 @@ workflow DEEPCSA {
         MUTPROFILEALL(somatic_mutations, DEPTHSALLCONS.out.subset, CREATEPANELS.out.all_consensus_bed, wgs_trinucs, TABLE2GROUP.out.json_allgroups)
         all_compiled_stabilities = all_compiled_stabilities.concat(MUTPROFILEALL.out.profile_stabilities.map{ it -> it[1] })
         if (run_mutdensity){
-            
+
             // TODO explore if we could use the ALL consensus panel instead of the exons one
             //      I am suggesting this since we are already distinguishing per consequence type within the script
             MUTDENSITYADJUSTED(somatic_mutations, DEPTHSALLCONS.out.subset, CREATEPANELS.out.exons_consensus_bed, CREATEPANELS.out.exons_consensus_panel, MUTPROFILEALL.out.profile, wgs_trinucs)
 
-            // Concatenate all outputs into a single file
-            MUTDENSITYADJUSTED.out.mutdensities.map{ it -> it[1]}.flatten()
-            .set{ all_adjusted_mutdensities }
-            all_adjusted_mutdensities.collectFile(name: "all_adjusted_mutdensities.tsv", storeDir:"${params.outdir}/mutdensity_adjusted", skip: 1, keepHeader: true).first().set{ all_adjusted_mutdensities_file }
+            // all_adjusted_mutdensities = MUTDENSITYADJUSTED.out.all_adjusted_mutdensities
+            // all_adjusted_mutdensities_flat = MUTDENSITYADJUSTED.out.all_adjusted_mutdensities_flat
+            // all_samples_adj_mutdensity = MUTDENSITYADJUSTED.out.all_samples_mutdensity
 
-            MUTDENSITYADJUSTED.out.mutdensities_flat.map{ it -> it[1]}.flatten()
-            .set{ all_adjusted_mutdensities_flat }
-            all_adjusted_mutdensities_flat.collectFile(name: "all_adjusted_mutdensities_flat.tsv", storeDir:"${params.outdir}/mutdensity_adjusted", skip: 1, keepHeader: true)
-
-            channel.of([ [ id: "all_samples" ] ])
-            .join( MUTDENSITYADJUSTED.out.mutdensities )
-            .set{ all_samples_adj_mutdensity }
-
-            UPDSYNMUTDENSITY(all_samples_adj_mutdensity)
-
+            UPDSYNMUTDENSITY(MUTDENSITYADJUSTED.out.all_samples_mutdensity)
             // UPDSYNMUTREADSDENSITY(all_samples_adj_mutdensity)
 
+            all_adjusted_mutdensities_file = MUTDENSITYADJUSTED.out.all_adj_mutdens_file
             DNDSPROXY(all_adjusted_mutdensities_file, UPDSYNMUTDENSITY.out.mutdensity.first())
         }
     }
@@ -359,10 +362,10 @@ workflow DEEPCSA {
 
     if (run_mutdensity){
         // Mutation Density
-        MUTDENSITYALL(somatic_mutations, DEPTHSALLCONS.out.subset, CREATEPANELS.out.all_consensus_bed, ENRICHPANELS.out.all_consensus_expanded_panel)
-        MUTDENSITYPROT(somatic_mutations, DEPTHSPROTCONS.out.subset, CREATEPANELS.out.prot_consensus_bed, ENRICHPANELS.out.prot_consensus_expanded_panel)
-        MUTDENSITYNONPROT(somatic_mutations, DEPTHSNONPROTCONS.out.subset, CREATEPANELS.out.nonprot_consensus_bed, ENRICHPANELS.out.nonprot_consensus_expanded_panel)
-        MUTDENSITYSYNONYMOUS(somatic_mutations, DEPTHSSYNONYMOUSCONS.out.subset, CREATEPANELS.out.synonymous_consensus_bed, ENRICHPANELS.out.synonymous_consensus_expanded_panel)
+        MUTDENSITYALL(somatic_mutations, DEPTHSALLCONS.out.subset, CREATEPANELS.out.all_consensus_bed, ENRICHPANELS.out.all_consensus_expanded_panel, samples_keys_ch, wgs_trinucs, annotated_depths)
+        MUTDENSITYPROT(somatic_mutations, DEPTHSPROTCONS.out.subset, CREATEPANELS.out.prot_consensus_bed, ENRICHPANELS.out.prot_consensus_expanded_panel, samples_keys_ch, wgs_trinucs, annotated_depths)
+        MUTDENSITYNONPROT(somatic_mutations, DEPTHSNONPROTCONS.out.subset, CREATEPANELS.out.nonprot_consensus_bed, ENRICHPANELS.out.nonprot_consensus_expanded_panel, samples_keys_ch, wgs_trinucs, annotated_depths)
+        MUTDENSITYSYNONYMOUS(somatic_mutations, DEPTHSSYNONYMOUSCONS.out.subset, CREATEPANELS.out.synonymous_consensus_bed, ENRICHPANELS.out.synonymous_consensus_expanded_panel, samples_keys_ch, wgs_trinucs, annotated_depths)
 
         // Concatenate all outputs into a single file
         channel.empty()
@@ -373,6 +376,16 @@ workflow DEEPCSA {
         .set{ all_mutdensities }
         all_mutdensities.collectFile(name: "all_mutdensities.tsv", storeDir:"${params.outdir}/mutdensity", skip: 1, keepHeader: true).set{ all_mutdensities_file }
 
+        // Concatenate all outputs into a single file
+        channel.empty()
+        .concat(MUTDENSITYALL.out.mutdensities_wgs.map{ it -> it[1]}.flatten())
+        .concat(MUTDENSITYPROT.out.mutdensities_wgs.map{ it -> it[1]}.flatten())
+        .concat(MUTDENSITYNONPROT.out.mutdensities_wgs.map{ it -> it[1]}.flatten())
+        .concat(MUTDENSITYSYNONYMOUS.out.mutdensities_wgs.map{ it -> it[1]}.flatten())
+        .set{ all_mutdensities_wgs }
+        all_mutdensities_wgs.collectFile(name: "all_mutdensities_wgs.tsv", storeDir:"${params.outdir}/mutdensity", skip: 1, keepHeader: true).set{ all_mutdensities_wgs_file }
+
+
         channel.of([ [ id: "all_samples" ] ])
         .join( MUTDENSITYSYNONYMOUS.out.mutdensities )
         .set{ all_samples_syn_mutdensity }
@@ -380,6 +393,11 @@ workflow DEEPCSA {
         SYNMUTDENSITY(all_samples_syn_mutdensity)
 
         SYNMUTREADSDENSITY(all_samples_syn_mutdensity)
+
+        channel.of([ [ id: "all_samples" ] ])
+        .join( somatic_mutations )
+        .set{ mutations_all_samples }
+        VAFSMOOTHING(mutations_all_samples, all_mutdensities_file, PLOTDEPTHSEXONSCONS.out.average_depth_sample)
 
     }
 
@@ -444,7 +462,6 @@ workflow DEEPCSA {
         positive_selection_results = positive_selection_results.join(ONCODRIVE3D.out.results_pos, remainder: true)
     }
 
-    // if (params.expected_mutated_cells & params.dnds){
     if (params.dnds){
         DNDS(mutations_in_exons,
                     DEPTHSEXONSCONS.out.subset,
@@ -453,6 +470,7 @@ workflow DEEPCSA {
                     params.fasta
                     )
         dndscv_table = DNDS.out.all_dndscv_results
+        positive_selection_results = positive_selection_results.join(DNDS.out.dnds_cv_per_sample, remainder: true)
     }
 
     if (params.omega){
@@ -470,7 +488,10 @@ workflow DEEPCSA {
                 CREATEPANELS.out.panel_annotated_rich,
                 "",
                 grouping_definitions,
-                ENRICHPANELS.out.exons_json_subgenic
+                ENRICHPANELS.out.exons_json_subgenic,
+                wgs_trinucs,
+                CREATEPANELS.out.exons_consensus_panel,
+                group_keys_ch
                 )
         positive_selection_results = positive_selection_results.join(OMEGA.out.results, remainder: true)
         all_compiled_omegas = OMEGA.out.all_compiled
@@ -500,7 +521,10 @@ workflow DEEPCSA {
                           CREATEPANELS.out.panel_annotated_rich,
                           ".multi",
                           grouping_definitions,
-                          ENRICHPANELS.out.exons_json_subgenic
+                          ENRICHPANELS.out.exons_json_subgenic,
+                          wgs_trinucs,
+                          CREATEPANELS.out.exons_consensus_panel,
+                          group_keys_ch
                           )
               positive_selection_results = positive_selection_results.join(OMEGAMULTI.out.results, remainder: true)
               if (params.omega_globalloc){
@@ -522,7 +546,10 @@ workflow DEEPCSA {
                             CREATEPANELS.out.panel_annotated_rich,
                             ".non_protein_affecting",
                             grouping_definitions,
-                            ENRICHPANELS.out.exons_json_subgenic
+                            ENRICHPANELS.out.exons_json_subgenic,
+                            wgs_trinucs,
+                            CREATEPANELS.out.exons_consensus_panel,
+                            group_keys_ch
                             )
 
             if (params.omega_multi){
@@ -536,7 +563,10 @@ workflow DEEPCSA {
                                     CREATEPANELS.out.panel_annotated_rich,
                                     ".multi.non_protein_affecting",
                                     grouping_definitions,
-                                    ENRICHPANELS.out.exons_json_subgenic
+                                    ENRICHPANELS.out.exons_json_subgenic,
+                                    wgs_trinucs,
+                                    CREATEPANELS.out.exons_consensus_panel,
+                                    group_keys_ch
                                     )
             }
 
