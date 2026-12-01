@@ -191,6 +191,26 @@ params {
 }
 ```
 
+#### Counting scheme of the mutational profile (`profile_expanded`)
+
+By default each mutation contributes **once** to the mutational profile, regardless of how many
+reads support it (`profile_expanded = false`, the `unique` counting scheme). Setting
+`profile_expanded = true` switches to the `multiple` counting scheme, where each mutation is
+weighted by its **ALT_DEPTH** (the number of reads carrying the alternate allele), so that
+well-supported mutations dominate the profile.
+
+- Use `unique` (default) when you want the profile to describe *which* mutation types occur,
+  independently of sequencing depth and clonality.
+- Use `multiple` when you want the profile to reflect the *mutation burden* carried by each
+  context, e.g. when comparing samples with very different depths or when you want
+  high-VAF/clonal mutations to weigh more.
+- To avoid a handful of very high-depth positions dominating the profile, `ALT_DEPTH` is capped
+  at its **99.5th percentile** across the cohort before summing; mutations above the cap are
+  set to the cap value.
+
+This parameter only affects the mutational profile computation (`mutational_profile/`); it does
+not change the mutation calls themselves.
+
 ### Interindividual variability and sample comparison. Complete run with downstream steps for computation of linear regressions to compare different samples/groups based on clinical variables or sample metadata
 
 It will provide:
@@ -385,11 +405,80 @@ This value is used for filtering the mutations by depth. Meaning that if a mutat
 
 This value is the less stringent depth threshold and is used in the first step of computing the positions that may be part of the so called "panels". This value indicates the minimum average depth at a given position for this position to be kept for the posterior depth analysis and definition on panels. The main use of this value should be to reduce the size of the files that are being processed afterwards. This can be set to 20 or more very safely.
 
+### Mitochondrial DNA
+
+- remove_chrM = false
+
+When `true`, any position on `chrM` is removed from the computed depths table before downstream
+analysis, excluding mitochondrial DNA from the panels and from all mutation-density and selection
+metrics. The default is `false`, i.e. mitochondrial positions are **kept** if they are present in
+your reference and BAM files.
+
+> **Note (changed in v1.2.1).** In earlier versions `remove_chrM` defaulted to `true`. If you
+> relied on the previous behaviour, set `remove_chrM = true` explicitly in your config.
+
 ### VAF-distortion filter
 
 - vaf_distortion_threshold   = 3
 
 Mutations whose ratio `VAF_AM / VAF` (all-molecules VAF over duplex VAF) exceeds this threshold are flagged as VAF-distorted during mutation filtering. Lower values are more conservative.
+
+### Restricting the analysis to a gene subset (`selected_genes`)
+
+- selected_genes = null
+
+A comma-separated list of gene symbols (e.g. `'TP53,KRAS,BRAF'`). When set, the analysis is
+restricted to these genes in the steps that support gene subsetting:
+
+- **Panel construction** — the consensus panel is built only from the listed genes
+  (`CREATECONSENSUSPANELS`). Note that this filter is **not** applied to the `all` panel version,
+  which always keeps every gene.
+- **Panel annotation** — when a variant maps to several genes, the row for a listed gene is
+  **prioritised** and kept (`POSTPROCESSVEPPANEL`). This is a tie-break, not a filter: variants
+  that only map to genes outside the list are still annotated and kept.
+- **Site comparison** — the site-level selection analysis is restricted to the listed genes
+  (`SITECOMPARISON`).
+
+Leave it as `null` (default) to analyse all genes in the panel. This is useful for fast
+targeted re-runs on a handful of genes of interest, but note that cohort-level statistics
+(multiple-testing correction, background mutation models) are then computed on the subset
+only, so results are not directly comparable to a full-panel run.
+
+### Downsampling mutations and depths
+
+To make samples comparable when they were sequenced at very different depths, deepCSA can
+downsample the mutations and the depths to a common proportion of the maximum:
+
+```console
+params {
+  downsample            = true
+  downsample_proportion = 0.5
+}
+```
+
+- `downsample` (boolean, default `false`): enable downsampling.
+- `downsample_proportion` (number, default `1`): fraction of the depth to keep. `1` means no
+  downsampling.
+
+The downsampling is uniform across samples. For each mutation, the reference and alternate read
+counts are pooled and `DEPTH × downsample_proportion` reads are drawn without replacement; the
+mutation is dropped if no alternate read survives. When the input table carries the
+all-molecules counts (`DEPTH_AM` / `ALT_DEPTH_AM`), those are downsampled in the same way and
+`VAF_AM` is recomputed, so the all-molecules metrics stay consistent with the downsampled
+standard counts. The all-molecules alternate count is never allowed to fall below the
+downsampled standard alternate count.
+
+> **Warning: downsampling is not reproducible across runs.** The reads are drawn with an
+> unseeded random number generator, and the mutation-downsampling step explicitly disables
+> Nextflow caching (`cache false`). As a consequence:
+>
+> - Re-running the pipeline — including with `-resume` — **re-executes the downsampling step
+>   and every step downstream of it**, so a resumed run is not cheaper than a fresh one.
+> - The downsampled mutations (and therefore all downstream results) **will differ between
+>   runs**, even with identical inputs and parameters.
+>
+> If you need reproducible results, run the downsampling once and reuse its outputs (e.g. via
+> `use_custom_depths` and a fixed mutation table) rather than relying on `-resume`.
 
 ### Using a precomputed depths table
 

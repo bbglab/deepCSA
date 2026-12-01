@@ -90,6 +90,7 @@ Mutations are labelled **germline** (present in multiple samples, likely inherit
 **What is computed.**
 
 - **Mutational profiles** (`mutational_profile/`): the probability of each of the 96 SBS trinucleotide contexts (e.g. `C>T` in a `TCA` context), computed in up to four normalisation conditions: all regions, exons only, non-protein-affecting regions, and introns/intergenic regions. Profiles are computed per sample and for the cohort, with optional Bayesian shrinkage for low-burden samples.
+  - **Counting scheme (`profile_expanded`).** By default (`profile_expanded = false`) each mutation contributes `1` to its trinucleotide context, so the profile reflects the *number of mutations*. With `profile_expanded = true` each mutation is weighted by its `ALT_DEPTH` (the number of reads supporting the alternate allele), so the profile reflects the *number of mutated molecules* instead. This matters when allele fractions differ systematically between samples or groups: a mutation seen in 50% of reads counts 50× more than one seen in 1% of reads. To avoid a single high-coverage position dominating the profile, `ALT_DEPTH` is capped at its 99.5th percentile across the cohort before weighting. The option only affects the `mutational_profile/` outputs — signature assignment and all selection metrics are unaffected.
 - **Mutational signatures**:
   - `signatures/sigprofilerassignment/` — assignment of known COSMIC signatures to the cohort (and per sample), with activity tables and plots.
   - `signatures/signatures_hdp/` + `signatures/hdp_decomposition_spa/` — de novo signature extraction with a Hierarchical Dirichlet Process, followed by reassignment of the extracted signatures to samples.
@@ -248,6 +249,31 @@ Shared columns: `gene_id`, `sample_id` (per-sample files only), `n_syn` / `n_mis
 - The distribution of mutated-genome counts per sample describes its **clonal architecture**: a sample dominated by one high-VAF mutation has a simple architecture, while a sample with many intermediate-VAF mutations has a complex, multi-clone architecture.
 - These estimates assume a known ploidy and no copy-number distortion; interpret them as approximations.
 
+### VAF smoothing (`qc/vafsmoothing`)
+
+**What is computed.** Before mutated-genome counts are derived, deepCSA corrects the VAF of each
+mutation for the systematic distortion introduced by the caller and by local depth. The
+correction is a **pseudocount weight** fitted on the cohort: the observed VAF distribution is
+compared against the expected distribution under a neutral model, and a single global weight is
+selected for the whole cohort (rather than one weight per sample, which was the behaviour in
+earlier versions). The weight is chosen from the low-depth and high-VAF tails of the
+distribution: the low-depth cutoff is the 20th percentile of depth and the "large clone" cutoff
+is the 90th percentile of VAF among positions above that depth cutoff.
+
+**Where to find it.** `qc/vafsmoothing/`:
+
+- `mutations_with_smoothed_VAF.tsv.gz` — the mutation table with the corrected VAF used downstream.
+- `mutations_with_final_selected_VAF_PSEUDO.tsv.gz` — the same table annotated with the selected pseudocount.
+- `corrections_per_sample_summary.tsv.gz` — per-sample summary of the correction applied.
+- `distances/vaf_distance_summary_<sample>.tsv.gz` and `distances/vaf_distance_summary_all_samples.tsv.gz` — distance between the observed and expected VAF distributions, per sample and for the cohort.
+- `vaf_pre_post_comparison.pdf`, `vaf_groups_per_sample.pdf`, `vaf_pseudocount_weights_comparison.pdf` — diagnostic plots of the VAF distribution before/after smoothing and of the weight selection.
+
+**How to interpret it.** A large distance between observed and expected VAF distributions, or a
+weight far from the neutral value, indicates that the raw VAFs in your cohort are strongly
+distorted — typically by low depth or by contamination. In that case treat the mutated-genome
+and mutated-cell estimates with extra caution, and check `qc/contamination/` and
+`qc/metrics_vs_depth/` before drawing clonal-architecture conclusions.
+
 ## 7. Interindividual variability: regressions
 
 **What is computed.** Univariate and multivariate linear regressions between clonal-structure/selection metrics (mutation density, omega, ...) and sample-level covariates from your feature groups table (e.g. age, sex, smoking status).
@@ -272,6 +298,7 @@ The `qc/` directory collects all quality-control views. **Run through this list 
 | `qc/trinucleotide_proportions/` | Trinucleotide composition of the panel vs the genome. | Large deviations indicate a biased capture. |
 | `qc/mutational_profiles_comparison/` | Similarity of mutational profiles across samples (clustermap). | Samples that cluster apart may have different mutational processes or quality issues. |
 | `qc/mutationspecific/` | Per-mutation QC (VAF distributions, read support). | Mutations with unusual VAF or low read support. |
+| `qc/vafsmoothing/` | VAF distortion correction and the selected pseudocount weight. | Large observed-vs-expected VAF distances, or a weight far from neutral, mean the raw VAFs are distorted (low depth, contamination) and clonal estimates are less reliable. |
 | `qc/omega_flagged/` | Genes/samples with unstable omega estimates. | Flagged entries should not be reported as selection calls. |
 | `qc/evaluate_omega_globalloc/` | Agreement between per-sample and global-loc omega. | Large disagreement indicates low-burden or profile-unstable samples. |
 | `qc/contamination/` | Cross-sample contamination estimates. | High contamination invalidates the somatic/germline classification for the affected samples. |

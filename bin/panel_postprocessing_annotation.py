@@ -27,14 +27,15 @@ def force_single_row_per_variant(compressed_variants, list_of_genes = None):
     - If no list of genes is provided, we prioritize by the most deleterious consequence per variant
     """
     # we need to force the script to generate a single row per variant
-    #   if the user has provided a list of genes to analyse (now only used for consensus panels, we prioritize those genes)
+    #   if the user has provided a list of genes to analyse, we prioritize those genes
     #   otherwise, we prioritize by the most deleterious consequence per variant
     if list_of_genes is not None:
         list_of_genes = list_of_genes.split(",")
         compressed_variants['selected'] = compressed_variants['SYMBOL'].isin(list_of_genes)
         compressed_variants.sort_values(by = ['MUT_ID', 'selected'], ascending = (True, False), inplace = True)
         compressed_variants.drop(columns = ['selected'], inplace = True)
-        print(f"Using only the following genes for the panel: {list_of_genes}")
+        print(f"Prioritizing the following genes when a variant maps to multiple genes: {list_of_genes}. "
+              f"Variants that only map to other genes are kept with their original annotation.")
 
     return compressed_variants.drop_duplicates(subset=['MUT_ID'], keep='first')
 
@@ -225,7 +226,7 @@ def vep2summarizedannotation_panel(VEP_output_file, all_possible_sites_annotated
 @click.option('--assembly', type=click.Choice(['hg38', 'mm39']), default='hg38', help='Genome assembly.')
 @click.option('--output_file', type=click.Path(), required=True, help='Path to the output annotated file.')
 @click.option('--only_canonical', is_flag=True, default=False, help='Use only canonical transcripts.')
-@click.option('--genes', default=None, help='Comma-separated list of genes to include.')
+@click.option('--genes', default=None, help='Comma-separated list of genes to prioritize when a variant maps to multiple genes. This does not filter out variants that only map to other genes.')
 def main(vep_output_file, assembly, output_file, only_canonical, genes):
     """
     CLI entry point for processing VEP annotations and summarizing them for a panel.

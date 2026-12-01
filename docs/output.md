@@ -173,10 +173,14 @@ Each version provides slightly different information, as shown below:
 - `exons_cons` — average depth in exonic regions reaching the minimum consensus depth threshold (i.e. exons within the well-covered regions).
 - `all_cons` — average depth of all well-covered sequenced regions across the cohort, with no exonic/intronic distinction.
 
-In addition to the per-gene and per-sample summaries, the mean depth is also computed per **chromosomal region** (cytoband-like arm regions, e.g. `chr1p3`, `chr1q2`, ...). The regions are defined in a TSV file (columns `CHROM`, `START`, `END`, `REGION`, no header) provided via the `--chromosome_region_file` parameter (an example is bundled at `assets/chromosome_bands/chromosome_arms_region.tsv`). For each region, the mean depth is computed over the covered (sequenced) positions that fall within the region. When no region file is provided, the per-region outputs are skipped. This produces two extra TSVs per version:
+In addition to the per-gene and per-sample summaries, the mean depth is also computed per **chromosomal region** (cytoband-like arm regions, e.g. `chr1p3`, `chr1q2`, ...). The regions are defined in a TSV file (columns `CHROM`, `START`, `END`, `REGION`, no header) provided via the `--chromosome_region_file` parameter (an example is bundled at `assets/chromosome_bands/chromosome_arms_region.tsv`). For each region, the mean depth is computed over the covered (sequenced) positions that fall within the region. When no region file is provided, the per-region outputs are skipped. This produces three extra TSVs per version:
 
 - `*.avgdepth_per_region.tsv` — mean depth per region across all samples.
 - `*.depth_per_region_per_sample.tsv` — mean depth per region per sample.
+- `*.genes_per_region.tsv` — the panel genes that fall in each region (columns `REGION` and
+  `GENES`, the latter a comma-separated list). A gene is assigned to a region when any of its
+  panel probes overlaps the region on the same chromosome. Use this to know which genes
+  contribute to each region's depth and to interpret region-level mutation densities.
 
 The corresponding plots (boxplot/stripplot per region, mean-depth lineplot per region, and a region × sample heatmap) are appended to the `*.depths.pdf` file. In addition, the same set of plots is produced for the **sample-normalized** region depth, i.e. each sample's mean depth per region divided by that sample's overall average depth (values around 1 indicate a region covered at the sample's average depth).
 
@@ -225,9 +229,36 @@ Optional (subgenic / domain expansion):
 
 - `mutdensity/individual_vals/`
 - `mutdensity_adjusted/individual_vals/` (trinucleotide-adjusted; see [Tools — Adjusted mutation density](tools.md#adjusted-mutation-density))
-<!-- TODO explain the effective length output -->
 - `mutational_profile/`
 - `processing_files/mutations_matrix/` (per-sample SBS matrix)
+
+#### Effective length outputs
+
+The trinucleotide-adjusted mutation density is not a simple count divided by the number of
+sequenced nucleotides: each position is weighted by how mutable its trinucleotide context is, so
+the denominator is an **effective length** — the number of nucleotides the region would need to
+have, at average mutability, to yield the same expected number of mutations. It is computed as
+
+$$\text{effective length} = \hat{\alpha} \cdot \sum_{c} \mu_c \cdot D_c$$
+
+where $\hat{\alpha}$ is the sample's global correction factor, $\mu_c$ the relative mutability of
+trinucleotide context $c$, and $D_c$ the summed depth of all positions of that context within the
+region and consequence class. The adjusted density is then `n_mutations / effective_length`.
+
+These denominators are written out so that you can recompute densities yourself, compare regions
+of different mutability, or pool samples with a common denominator:
+
+- `mutdensity_adjusted/individual_vals/<sample>.effective_length.tsv` — effective length per gene
+  and per consequence class, for one sample.
+- `mutdensity_adjusted/individual_vals/<sample>.effective_length_flat.tsv` — the same quantity
+  computed with a **flat** (context-independent) mutability, i.e. the plain sequenced length. The
+  ratio of the two is the mutability correction applied to that gene.
+- `mutdensity_adjusted/all_adjusted_mutdensities.effective_length.tsv` — all per-sample effective
+  lengths concatenated into a single cohort table.
+
+Rows are genes plus an `ALL_GENES` row (the whole panel pooled); columns are the consequence
+classes used for the density computation. A gene/consequence pair with an effective length of
+zero (no sequenced positions of that class) is reported as missing rather than as a density.
 
 ## Intermediate outputs
 
@@ -385,9 +416,28 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 ![VAFmutationQC](images/VAF_qc.png)
 
 ## Mutation filtering outputs
-<!-- TODO explain properly the createmaskmatrix output and the flagged positions one, because these two might need to be taken into account later-->
+
+### Key role
+
+Records which positions were flagged as artefact-prone for each sample, and turns those
+per-sample flags into a single position × sample mask matrix that is applied to the depths
+before any depth-dependent metric is computed.
 
 ### Outputs
+
+- `processing_files/flagged_positions/` — one `*.flagged-pos.bed` per sample (BED columns
+  `CHROM`, `START`, `END`, `FILTER`). Each row is a position that failed one of the mutation
+  filters for that sample only. The `FILTER` column records which criterion flagged it, so
+  these files are the audit trail for why a candidate mutation was dropped.
+- `processing_files/flagged_positions/flagged_positions.mask.tsv.gz` — the mask matrix built
+  from all the per-sample BED files. Rows are positions (`CHROM`, `POS`) and columns are
+  samples, with `1` meaning *keep* and `0` meaning *mask*. It is consumed by
+  `ANNOTATE_DEPTHS`, which sets the depth of masked positions to `0` for that sample only
+  (positions absent from the matrix keep their original depth). Because masked positions end
+  up with zero depth, they are automatically excluded from the adjusted mutation density and
+  from the other depth-normalised metrics — this is why the mask matters beyond mutation
+  calling. If no position is flagged anywhere, the matrix is written with only the `CHROM`
+  and `POS` columns and no masking is applied.
 
 ### Examples
 
