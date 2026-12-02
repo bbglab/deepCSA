@@ -275,6 +275,7 @@ def main_empirical(sample,
         VAF=mutations_lite['ALT_DEPTH'] / mutations_lite['DEPTH'])
 
     all_slope_records = []
+    all_curve_records = []
 
     for gene in genes_list:
         try:
@@ -350,6 +351,29 @@ def main_empirical(sample,
             ]
             all_slope_records.extend(slope_records)
 
+            # persist the raw curve points so the combined (theoretical vs
+            # empirical) plot can be rebuilt without recomputing anything
+            for i in range(len(x_empirical)):
+                all_curve_records.append({
+                    'GENE': gene, 'SITES': sites, 'IMPACT': impact,
+                    'CURVE': 'empirical',
+                    'DEPTH': x_empirical[i],
+                    'PROPORTION': mean[i],
+                    'PROPORTION_LOW': err_low[i],
+                    'PROPORTION_HIGH': err_high[i],
+                    'IS_OBSERVED': (i == len(x_empirical) - 1),
+                })
+            for depth, prop in zip(x_theoretical, y_unique_neutral):
+                all_curve_records.append({
+                    'GENE': gene, 'SITES': sites, 'IMPACT': impact,
+                    'CURVE': 'theoretical',
+                    'DEPTH': depth,
+                    'PROPORTION': prop,
+                    'PROPORTION_LOW': np.nan,
+                    'PROPORTION_HIGH': np.nan,
+                    'IS_OBSERVED': False,
+                })
+
             # plot
             fig, ax1 = plt.subplots(figsize=(2,2))
             ax1.set_xscale('log')
@@ -393,6 +417,13 @@ def main_empirical(sample,
         except Exception as e:
             click.echo(f"Error occurred while processing {gene}: {e}")
             continue
+
+    # save the curve table (raw points) for all genes
+    if all_curve_records:
+        df_curves = pd.DataFrame(all_curve_records)
+        curve_table_file = f"{sample}_curves_{sites}.{impact}.tsv"
+        df_curves.to_csv(curve_table_file, sep="\t", index=False)
+        click.echo(f"Curve table saved to {curve_table_file}")
 
     # save the slope table for all genes
     if all_slope_records:

@@ -452,4 +452,3 @@ chr17	7676154	1	0
 - `multiqc/`
 - `pipeline_info/`
 - `processing_files/input_vcfs/` (when `--input_maf` is used)
-
