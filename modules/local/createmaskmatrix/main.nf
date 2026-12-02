@@ -17,7 +17,7 @@ process CREATE_MASK_MATRIX {
     def bed_args = bed_files.collect { "\"${it}\"" }.join(' --bed-files ')
     """
     create_mask_matrix.py \\
-        --cohort-bed-file ${cohort_bed_file}
+        --cohort-bed-file ${cohort_bed_file} \\
         --bed-files ${bed_args}
 
     cat <<-END_VERSIONS > versions.yml
