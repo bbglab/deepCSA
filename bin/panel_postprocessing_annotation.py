@@ -30,7 +30,7 @@ def force_single_row_per_variant(compressed_variants, list_of_genes = None):
     #   if the user has provided a list of genes to analyse, we prioritize those genes
     #   otherwise, we prioritize by the most deleterious consequence per variant
     if list_of_genes is not None:
-        list_of_genes = list_of_genes.split(",")
+        list_of_genes = [g.strip() for g in list_of_genes.split(",")]
         compressed_variants['selected'] = compressed_variants['SYMBOL'].isin(list_of_genes)
         compressed_variants.sort_values(by = ['MUT_ID', 'selected'], ascending = (True, False), inplace = True)
         compressed_variants.drop(columns = ['selected'], inplace = True)
@@ -90,6 +90,9 @@ def VEP_annotation_to_single_row(df_annotation, keep_genes = False, gene_list = 
         df_annotation_small_highest_impact = df_annotation_small_sorted.drop_duplicates(subset=['MUT_ID']
                                                                                             , keep='first'
                                                                                             )
+    # FIXME it is still not fully clear that we have a robust decision
+    # when a variant maps to multiple genes with equivalent consequences,
+    # because then the first annotation provided by VEP would be kept.
     single_row_df_annotation = force_single_row_per_variant(df_annotation_small_highest_impact, list_of_genes = gene_list)
 
     returned_df = df_annotation.iloc[single_row_df_annotation.index.values,:].copy()
