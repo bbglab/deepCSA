@@ -14,6 +14,7 @@ snv_color = {
     '-' : 'orange'
 }
 
+
 def plot_profile(frequencies, title='Mutational profile',
                         yticks=[0, 0.1],
                         ymax=0.3,
