@@ -111,6 +111,7 @@ When trying to match CDKN2A to the gene names in the dNdScv covariates file it i
 ### Processes affected:
 
 - `DNDSRUN`
+- `OMEGA_COVARIATES_RUN`
 
 ### GitHub tracking
 
