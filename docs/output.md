@@ -15,13 +15,12 @@ The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes d
 - [Depth analysis](#depth-analysis)
 - [Mutation preprocessing](#mutation-preprocessing)
 - [Basic analysis](#basic-analysis)
-- [Intermediate outputs](#intermediate-outputs)
 - [Positive selection](#positive-selection)
 - [Site selection metrics](#site-selection-metrics)
 - [Mutational signatures](#mutational-signatures)
 - [Plotting functionalities](#plotting-functionalities)
 - [QC outputs](#qc-outputs)
-- [Mutation filtering outputs](#mutation-filtering-outputs)
+- [Intermediate outputs](#intermediate-outputs)
 - [Additional outputs](#additional-outputs)
 
 ## Directory Structure
@@ -144,31 +143,6 @@ See [Usage](usage.md) and [Input scenarios](input_scenarios.md) for an explanati
 
 Computes per-position depth for every sample, defines the regions to analyse (only genomic areas properly covered across samples are used), and summarises depth per sample, gene and chromosomal region.
 
-**Note 1:** There is a depth difference between the depth reported in the files under `depths/individual/` and the values reported per mutation. This difference is because Ns are not counted when computing the depth at the specific mutation position. Therefore VAF values are computed with N-discounted depth while other metrics are not.
-
-### Detailed explanation of `depths/summary/` versions
-
-In this directory you will find different versions of TSVs and PDFs summarising the depths of the samples/genes sequenced.
-
-Each version provides slightly different information, as shown below:
-
-![depths summary slide](images/deepCSA_depths_summary.png)
-
-- `exons` — average depth in all the exonic regions sequenced, regardless of consensus coverage.
-- `exons_cons` — average depth in exonic regions reaching the minimum consensus depth threshold (i.e. exons within the well-covered regions).
-- `all_cons` — average depth of all well-covered sequenced regions across the cohort, with no exonic/intronic distinction.
-
-In addition to the per-gene and per-sample summaries, the mean depth is also computed per **chromosomal region** (cytoband-like arm regions, e.g. `chr1p3`, `chr1q2`, ...). The regions are defined in a TSV file (columns `CHROM`, `START`, `END`, `REGION`, no header) provided via the `--chromosome_region_file` parameter (an example is bundled at `assets/chromosome_bands/chromosome_arms_region.tsv`). For each region, the mean depth is computed over the covered (sequenced) positions that fall within the region. When no region file is provided, the per-region outputs are skipped. This produces three extra TSVs per version:
-
-- `*.avgdepth_per_region.tsv` — mean depth per region across all samples.
-- `*.depth_per_region_per_sample.tsv` — mean depth per region per sample.
-- `*.genes_per_region.tsv` — the panel genes that fall in each region (columns `REGION` and
-  `GENES`, the latter a comma-separated list). A gene is assigned to a region when any of its
-  panel probes overlaps the region on the same chromosome. Use this to know which genes
-  contribute to each region's depth and to interpret region-level mutation densities.
-
-The corresponding plots (boxplot/stripplot per region, mean-depth lineplot per region, and a region × sample heatmap) are appended to the `*.depths.pdf` file. In addition, the same set of plots is produced for the **sample-normalized** region depth, i.e. each sample's mean depth per region divided by that sample's overall average depth (values around 1 indicate a region covered at the sample's average depth).
-
 ### Outputs
 
 - `depths/all_samples_indv.depths.tsv.gz` — cohort depth matrix (positions × samples).
@@ -178,6 +152,8 @@ The corresponding plots (boxplot/stripplot per region, mean-depth lineplot per r
 - `depths/summary/*.depths.pdf` — depth plots (per sample, gene, region, and sample-normalised region depth).
 - `regions/annotations/` — panel annotation, DNA→protein mapping and domain tables.
 - `regions/consensuspanels/` — per-region and cohort-level definitions of the regions that we use for the analysis.
+
+When `plot_depths` is enabled, summaries are generated for additional region definitions. The `exons_cons` version is the main summary for clonal-selection analyses because it contains the consensus exonic regions used by most downstream steps. See [Computed metrics — Depth](metrics.md#1-depth) for the interpretation and comparison of the available region versions.
 
 ![DepthsVariability](images/DepthsPerSampleGene.png)
 
@@ -196,7 +172,7 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 
 ## Basic analysis
 
-Computes the mutation density (observed mutations corrected by the number of sequenced nucleotides) and the mutational profile (mutation probability of each trinucleotide under three normalisation conditions).
+Computes mutation density (mutations normalised by sequenced nucleotides) and mutational profiles (the distribution of mutation counts across trinucleotide contexts).
 
 ### Outputs
 
@@ -212,7 +188,7 @@ Runs several positive-selection metrics at the cohort level and per sample/group
 ### Outputs
 <!-- revise which is the best file to recommend here -->
 
-- **`selection/omega/estimator/all_omegas.tsv`** — the corrected cohort table (all samples, all genes and subgenic regions). **Start here.**
+- **`selection/omega/estimator/all_omegas.tsv`** — corrected cohort omega estimates for all samples, genes and subgenic regions. **Start here.**
 - `selection/omega/omega.flagged_annotated.tsv` — omega table with QC flags annotated.
 - `selection/omegagloballoc/estimator/all_omegas_global_loc.tsv` — the global-loc cohort table.
 - `selection/omega_covariates/omega.<group>.tsv` — per sample–gene dN/dS estimates (skipped when `omega_covariates_all_samples = true`).
@@ -227,17 +203,13 @@ Computes absolute mutabilities for each position and compares the observed numbe
 
 ### Outputs
 
-- The recommended ones to use are:
+- For cohort-level reporting:
+  - `selection/sitecomparison/bckg_single_count_single/*.comparison.tsv.gz`
+- To account for expanded sites or multiple occurrences of the same mutation:
+  - `selection/sitecomparison/bckg_single_count_multi/*.comparison.tsv.gz`
+  - `selection/sitecomparison/bckg_multi_count_multi/*.comparison.tsv.gz`
 
-  - For reporting selection at a cohort-level:
-
-  `selection/sitecomparison/bckg_single_count_single/*.comparison.tsv.gz`
-
-  - For estimating selection accounting for the expansions or multiple occurrences of specific mutations:
-
-  `selection/sitecomparison/bckg_single_count_multi/*.comparison.tsv.gz`
-
-  `selection/sitecomparison/bckg_multi_count_multi/*.comparison.tsv.gz`
+See [Computed metrics — Site comparison](metrics.md#67-site-comparison) for guidance on the background and counting schemes.
 
 ## Mutational signatures
 
@@ -269,7 +241,7 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 - `plots/selection/oncodrive3d/plot/`
 - `plots/selection/oncodrive3d/chimerax/` — 3D visualisations of the Oncodrive3D clusters.
 - `plots/gene_subgenic_selection/` — per-gene and per-domain selection/saturation tracks (`<gene>.saturation_all.png`, `<gene>.domain_selection.png`, `<gene>.normal.stacked_horizontal.png`, `<gene>.selection_groups.png`, and the per-domain plots under `domains/`).
-- `plots/saturation_proportions/` — proportion of mutated positions per gene/domain/exon (columns `GENE_NAME`, `SEGMENT_NAME`, `SEGMENT_TYPE`, `IMPACT`, `TOTAL`, `MUTATED`, `PROPORTION_MUTATED`; the by-frequency variants add `FREQ_BIN`, `MUTATED_IN_FREQ`, `PROPORTION_MUTATED_IN_FREQ` with bins `1`, `2`, `3+`).
+- `plots/saturation_proportions/` — tables and plots of the proportion of mutable positions observed in each gene, domain or exon.
 - `plots/interindividual_variability/` — regression plots per covariate.
 
 ### Examples
@@ -333,33 +305,6 @@ Concatenates the WGS-renormalised matrices used for signature analysis, computes
 - `processing_files/relativemutability/` — relative mutability per trinucleotide context.
 - `processing_files/synmutdensity/` — synonymous mutation density used downstream.
 - `processing_files/synmutreadsdensity/` — synonymous mutated-read density.
-
-## Mutation filtering outputs
-
-Records which positions were flagged as artefact-prone for each sample, and turns those
-per-sample flags into a single position × sample mask matrix that is applied to the depths
-before any depth-dependent metric is computed.
-
-### Outputs
-
-- `processing_files/flagged_positions/` — one `*.flagged-pos.bed` per sample (BED columns
-  `CHROM`, `START`, `END`, `FILTER`). Each row is a position that failed one of the mutation
-  filters for that sample only. The `FILTER` column records which criterion flagged it, so
-  these files are the audit trail for why a candidate mutation was dropped.
-- `processing_files/flagged_positions/flagged_positions.mask.tsv.gz` — the mask matrix built
-  from all the per-sample BED files. Rows are positions (`CHROM`, `POS`) and columns are
-  samples, with `1` meaning *keep* and `0` meaning *mask*. It is consumed by
-  `ANNOTATE_DEPTHS`, which sets the depth of masked positions to `0` for that sample only
-  (positions absent from the matrix keep their original depth). Because masked positions end
-  up with zero depth, they are automatically excluded from the adjusted mutation density and
-  from the other depth-normalised metrics — this is why the mask matters beyond mutation
-  calling. If no position is flagged anywhere, the matrix is written with only the `CHROM`
-  and `POS` columns and no masking is applied.
-
-### Examples
-
-These are some examples of it:
-<!-- TODO add example on how these look like-->
 
 ## Additional outputs
 
