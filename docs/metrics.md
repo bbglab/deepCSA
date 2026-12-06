@@ -20,9 +20,19 @@ This document explains **what deepCSA computes**, **how to interpret each metric
   - [6.6 Indel selection](#66-indel-selection)
   - [6.7 Site comparison](#67-site-comparison)
   - [6.8 Natural saturation mutagenesis](#68-natural-saturation-mutagenesis)
-- [7. Clonal structure: mutated genomes and cells](#7-clonal-structure-mutated-genomes-and-cells)
+- [7. Mutated genomes and cells](#7-mutated-genomes-and-cells)
 - [8. Interindividual variability: regressions](#8-interindividual-variability-regressions)
 - [9. Quality control](#9-quality-control)
+  - [9.1. Depth confounding](#91-depth-confounding--qcmetrics_vs_depth)
+  - [9.2. Mutation-density outliers](#92-mutation-density-outliers--qcmutdensityqc)
+  - [9.3. Trinucleotide composition](#93-trinucleotide-composition--qctrinucleotide_proportions)
+  - [9.4. Mutational-profile similarity](#94-mutational-profile-similarity--qcmutational_profiles_comparison)
+  - [9.5. Per-mutation QC](#95-per-mutation-qc--qcmutationspecific)
+  - [9.6. VAF smoothing](#96-vaf-smoothing--qcvafsmoothing)
+  - [9.7. Omega flagging](#97-omega-flagging--qcomegaqcomega_flagged)
+  - [9.8. dN/dS agreement](#98-dnds-agreement--qcomegaqccompare_dnds_values)
+  - [9.9. Cross-sample contamination](#99-cross-sample-contamination--qccontamination)
+  - [9.10. Global-loc omega evaluation](#910-global-loc-omega-evaluation--qcevaluate_omega_globalloc)
 - [Interpretation guide: where to start](#interpretation-guide-where-to-start)
 
 ---
@@ -379,7 +389,7 @@ Caution with:
 - These frequencies are reported at the level of genomic mutation (3 possible mutations per genomic position), protein position (9 possible mutations for a given residue) or amino acid change (variable number of possible mutations per position, but equivalent functional consequences between them). The most relevant measurement is amino acid change.
 - The per-gene tracks in `plots/gene_subgenic_selection/` overlay mutation count, 3D clustering, site/exon selection, exon saturation, exon and residue depth, solvent accessibility, stability change, secondary structure, domain boundaries and domain selection, so you can see at a glance where in the gene is the selection signal coming from.
 
-## 7. Clonal structure: mutated genomes and cells
+## 7. Mutated genomes and cells
 
 **What is computed.** From the VAF of each mutation, deepCSA estimates how many **mutated genomes** (and, with `mutated_cells_vaf`, how many **mutated cells**) carry each mutation. This measurement captures an important dimension of the clonal architecture per sample.
 
@@ -433,14 +443,251 @@ The `qc/` directory collects all quality-control views. **Run through this list 
 | QC output | What it checks | What to look for |
 |---|---|---|
 | `qc/metrics_vs_depth/` | Whether mutation density and omega estimates are confounded by sequencing depth. | Samples/genes whose metric values drift with depth should be treated with caution (or excluded). |
-| `qc/mutdensityqc/` | Density distributions per sample and per gene. | Outlier samples with extreme burden. |
-| `qc/trinucleotide_proportions/` | Trinucleotide composition of the panel vs the genome. | Large deviations indicate a biased capture. |
+| `qc/mutdensityqc/` | Density distributions per sample and per gene. | Outlier samples or genes with extreme values should be treated carefully. |
+| `qc/trinucleotide_proportions/` | Trinucleotide composition of the panel vs the genome. | Large deviations indicate that your panel or regions are very distinct from the whole-genome nucleotide content and thus not representative enough. |
 | `qc/mutational_profiles_comparison/` | Similarity of mutational profiles across samples (clustermap). | Samples that cluster apart may have different mutational processes or quality issues. |
 | `qc/mutationspecific/` | Per-mutation QC (VAF distributions, read support). | Mutations with unusual VAF or low read support. |
-| `qc/vafsmoothing/` | VAF distortion correction and the selected pseudocount weight. | Large observed-vs-expected VAF distances, or a weight far from neutral, mean the raw VAFs are distorted (low depth, contamination) and clonal estimates are less reliable. |
+| `qc/vafsmoothing/` | VAF distortion correction and the selected pseudocount weight. | Large observed-vs-expected VAF distances mean the raw VAFs are distorted and using individual values of VAF will not reliably represent the real proportion of cells with a given mutation. |
 | `qc/omegaqc/omega_flagged/` | Genes/samples with unstable omega estimates. | Flagged entries should not be reported as selection calls. |
 | `qc/omegaqc/compare_dnds_values/` | Agreement between per-sample, global-loc and dNdScv dN/dS values. | Large disagreement indicates low-burden or profile-unstable samples. |
+| `qc/evaluate_omega_globalloc/` | Fit of the global-loc omega model to the observed synonymous counts. | Samples/genes with a poor fit make the global-loc reference unreliable for them. |
 | `qc/contamination/` | Cross-sample contamination estimates. | High contamination invalidates the somatic/germline classification for the affected samples. |
+
+Each of the subsections below describes one of these QC steps, the files it publishes, and how to read them. The examples come from a run on 79 normal bladder samples grouped as `all_samples`, `BladderlocationDome`, `BladderlocationTrigone`, `SexF` and `SexM`.
+
+### 9.1. Depth confounding — `qc/metrics_vs_depth/`
+
+Checks whether a metric is systematically driven by sequencing depth. For every group and every metric, the pipeline correlates the metric value with the depth of the same sample/gene and reports the slope, the correlation and the p-value of a linear regression. A metric that drifts with depth is not comparable across samples with different coverage.
+
+**Metrics evaluated:** `mutdensity.{all,non_protein_affecting,protein_affecting,synonymous}`, `adjusted_mutdensity.*` (when adjusted densities are available) and `omega_gloc_{missense,truncating}`.
+
+**Where to find it:** one directory per group, `qc/metrics_vs_depth/<group>.metrics_depth_qc/`, containing for each metric:
+
+| File | Content |
+|---|---|
+| `<group>.<metric>.depth_effect_summary.tsv` | One row per scope (`all_samples` plus each gene): `metric_name`, `sample_scope`, `n_points`, `pearson_r`, `spearman_r`, `slope_metric_per_depth`, `linreg_pvalue`. |
+| `<group>.<metric>.depth_missingness_by_gene.tsv` | Per gene: `GENE`, `metric_name`, `n_samples_total`, `n_missing_metric`, `missing_fraction`, `median_depth_missing`, `median_depth_nonmissing`, `min_depth_missing`, `max_depth_missing`. Tells you whether missing metric values are concentrated in low-depth genes. |
+| `<group>.<metric>.depth_scatter_per_gene.pdf` | Scatter of the metric vs depth, one panel per gene, with the fitted line. |
+| `<group>.metrics_vs_depth_qc.status.tsv` | Bookkeeping: `group_name`, `metric_name`, `n_depth_rows`, `n_metric_rows`, `n_merged_nonmissing`. A low `n_merged_nonmissing` means the metric and the depth table barely overlap. |
+
+**How to read it:**
+
+- In `depth_effect_summary.tsv`, the `all_samples` row is the cohort-wide trend; the per-gene rows tell you whether the trend is driven by a few genes. A small `|pearson_r|` with a large `linreg_pvalue` means no depth effect.
+- A significant slope with a non-trivial `|pearson_r|` (say above ~0.2) on `mutdensity.*` means density is confounded by coverage — prefer the depth-adjusted density (`adjusted_mutdensity.*`) or restrict to samples with comparable depth.
+- For `omega_gloc_*`, a depth effect is expected when depth correlates with mutation burden; check `depth_missingness_by_gene.tsv` first, because genes with many missing omega values are usually the low-depth ones,as with the absence of mutations omega cannot be computed.
+- Use `status.tsv` to confirm that the metric was actually merged with the depth table before interpreting any correlation.
+
+**Example (79 normal bladder samples, `all_samples`):** `mutdensity.all` has `pearson_r = -0.18` over 1264 sample-gene points (`linreg_pvalue ≈ 1.6e-10`), i.e. a weak but statistically detectable negative trend, while individual genes such as `ARID1A` (`r = -0.02`, `p = 0.89`) or `CDKN1A` (`r = 0.14`, `p = 0.22`) show no depth effect. `omega_gloc_missense` merges 1116 of 1264 depth rows and `omega_gloc_truncating` 822 of 1264 — the truncating estimates are missing for many genes, so their depth correlations rest on a smaller subset.
+
+### 9.2. Mutation-density outliers — `qc/mutdensityqc/`
+
+Flags samples and genes whose mutation density is an outlier relative to the rest of the cohort. Two neutral baselines are used — **synonymous** and **non-protein-affecting** mutations — because both are expected to be close to the neutral mutation rate and therefore comparable across samples and genes.
+
+**Where to find it:** one directory per group, `qc/mutdensityqc/<group>.plots/`, containing:
+
+| File | Content |
+|---|---|
+| `neutral_mutation_densities_comparison.csv` / `.pdf` | Per sample-gene row, the neutral densities side by side: `SAMPLE_ID`, `GENE`, and for each of the `npa` and `syn` baselines `MUTTYPES`, `DEPTH`, `N_MUTS`, `N_MUTATED`, `MUTDENSITY_MB`, `MUTDENSITY_MB_ADJUSTED`, `MUTREADSDENSITY_MB`, `MUTREADSDENSITY_MB_ADJUSTED`. The PDF plots the two baselines against each other. |
+| `{synonymous,non_protein_affecting}_per_{gene,sample}_mutdensities_zscore.csv` | Z-scores of the log10 density: `SAMPLE_ID`, `GENE`, `REGIONS`, `MUTTYPES`, `MUTDENSITY_MB`, `log10_MUTDENSITY_MB`, `zscore`. |
+| `{synonymous,non_protein_affecting}_per_{gene,sample}_omegaqc_summary_plot.pdf` | Density distributions with the flagged outliers highlighted. |
+| `flagged_cases_{synonymous,non_protein_affecting}_per_{gene,sample}.csv` | The outliers only: `ID` (gene or sample), `reason_exclusion`, `cohort`, `regions`, `criteria`. |
+| `compiled_all_flagged_cases.<group>.tsv` | All flagged cases of the group in one table: `ID`, `reason_exclusion`, `cohort`, `regions`, `criteria`. |
+
+**How to read it:**
+
+- The flagging rule is a z-score threshold on the log10 density: `high_mutdensity - zscore > 2` and `low_mutdensity - zscore < -2`.
+- A **sample** flagged as high-density may be hypermutated or contaminated; a sample flagged as low-density may be under-sequenced or have failed somatic calling. Cross-check with `qc/contamination/` and `qc/metrics_vs_depth/`.
+- A **gene** flagged as high-density is usually a hypermutable region (e.g. a promoter or a repeat-rich locus, it might contain systematic artifacts) rather than a biological signal — do not interpret its selection metrics without care. If the mutation density is too low, it could artificially inflate the dN/dS values.
+- Compare the `synonymous` and `non_protein_affecting` views: a sample flagged in both is a stronger candidate for exclusion than one flagged in only one baseline.
+
+**Example (79 normal bladder samples, `all_samples`):** the only genes flagged are `FOXQ1` and `TERTpromoter` (both `high_mutdensity - zscore > 2`, in the synonymous and non-protein-affecting views). At the sample level, `P19_0001_BDO_01` and `P19_0052_BDO_01` are flagged as `low_mutdensity - zscore < -2`, while `P19_0002_BTR_01` and `P19_0008_BTR_01` are flagged as `high_mutdensity - zscore > 2` — the same samples that reappear in the omega-flagging step (9.7).
+
+### 9.3. Trinucleotide composition — `qc/trinucleotide_proportions/`
+
+Compares the trinucleotide composition of the sequenced panel with the whole-genome composition. Mutational processes are defined on 96 trinucleotide contexts, so if the panel is strongly enriched or depleted in some contexts, the mutational profiles computed on it are not representative of the genome and downstream signature analyses could be biased.
+
+**Where to find it:**
+
+| File | Content |
+|---|---|
+| `qc/trinucleotide_proportions/Trinucleotide_content_comparisons.proportions.png` | Panel vs WGS proportions of each trinucleotide context, one panel per region set (`all`, `non_protein_affecting`, `introns_intergenic`, `exons_splice_sites`), annotated with the RMSE. |
+| `qc/trinucleotide_proportions/Trinucleotide_content_comparisons.counts.png` | The same comparison using raw counts instead of proportions. |
+| `qc/trinucleotide_proportions/samples/<group>.<region_set>.trinucleotide_content_comparisons.proportions.png` | The proportions comparison restricted to one group (e.g. `all_samples.all`, `SexF.non_prot_aff`). |
+
+**How to read it:**
+
+- Each panel is a scatter of panel proportion (y) against WGS proportion (x) with the identity line; points on the diagonal mean the panel matches the genome.
+- The RMSE in each panel title summarises the deviation: values around 0.003–0.005 are close to the genome, values above ~0.01 indicate a region set that is not representative.
+- `exons_splice_sites` typically deviates the most, because exons have a distinct nucleotide composition; `introns_intergenic` is usually the closest to WGS.
+- If a region set deviates strongly, do not interpret its mutational profiles or signatures as genome-wide.
+
+**Example (79 normal bladder samples):** the cohort-level comparison gives RMSE 0.0054 for `all`, 0.0029 for `non_protein_affecting`, 0.0022 for `introns_intergenic` and 0.0142 for `exons_splice_sites` — the panel is close to the genome overall, with the expected exon-driven deviation.
+
+### 9.4. Mutational-profile similarity — `qc/mutational_profiles_comparison/`
+
+Compares the 96-context mutational profile of every sample with every other sample (and with the group profiles) using cosine similarity. Samples with a similar profile share the same mutational processes; samples that stand apart may be driven by a different process or by a technical artefact.
+
+**Where to find it:** for each profile set (`all` and `non_prot_aff`):
+
+| File | Content |
+|---|---|
+| `<prefix>.compiled_profiles.tsv` | The profiles themselves: one row per `CONTEXT_MUT` (96 contexts) and one column per sample, per group and `all_samples`. |
+| `<prefix>.cosine_similarity_all.tsv` | Square cosine-similarity matrix between all samples and groups. |
+| `<prefix>.cosine_similarity_heatmap_{all,groups,samples}.png` | Heatmap of the similarity matrix, at three levels of detail. |
+| `<prefix>.cosine_similarity_clustermap_{all,groups,samples}.png` | The same matrix hierarchically clustered, so that similar profiles group together. |
+
+**How to read it:**
+
+- Cosine similarity ranges from 0 (orthogonal profiles) to 1 (identical profiles). Values above ~0.9 mean the two profiles are essentially the same; values below ~0.7 indicate a genuinely different process mix.
+- In the clustermaps, look for samples that branch off on their own or form a small cluster far from the bulk — these are the candidates for a different mutational process or a quality problem.
+- The `groups` view is the most readable: it shows whether the predefined groups (e.g. `SexF` vs `SexM`, or the two bladder locations) have distinguishable profiles.
+- Compare `all` with `non_prot_aff`: if a sample is an outlier only in `all`, its protein-affecting mutations are driving the difference.
+
+**Example (79 normal bladder samples):** the `all` matrix has 84 samples/groups (85 lines including the header) and the compiled profile table has the 96 contexts (97 lines). Most pairwise similarities sit between ~0.7 and ~0.9, with the diagonal at 1.0; the clustermap shows the samples forming one broad block rather than separate clusters, i.e. no sample has a radically different mutational profile.
+
+### 9.5. Per-mutation QC — `qc/mutationspecific/`
+
+Inspects individual mutations: their VAF distribution, their read support, and how often the same mutation recurs across samples. This catches mutations that pass the filters but are technically implausible (e.g. very high VAF with low depth, or a single mutation repeated in dozens of samples, which suggests a mapping artefact or contamination).
+
+**Where to find it:** for every sample and every group:
+
+| File | Content |
+|---|---|
+| `<prefix>.mutations_vaf.pdf` | VAF distribution of the sample/group, with the top mutations highlighted. |
+| `<prefix>.top_50_mutations_by_VAF.tsv` | The 50 mutations with the highest VAF. |
+| `<prefix>.top_50_mutations_by_ALT_DEPTH.tsv` | The 50 mutations with the highest alt-read depth. |
+| `all_samples.cohort_most_repeated_mutations.tsv` | Mutations observed in the most samples: `COUNT`, `MUT_ID`, `CONTEXT_MUT`, `canonical_SYMBOL`, `canonical_Consequence_single`, `canonical_Protein_position`, `canonical_Amino_acids`. |
+| `all_samples.cohort_top_50_mutations_by_{VAF,ALT_DEPTH}.tsv` | Cohort-level top-50 lists, same columns as the per-sample tables. |
+
+The top-mutation tables carry `MUT_ID`, `FILTER`, `CONTEXT_MUT`, the canonical annotation (`canonical_SYMBOL`, `canonical_Consequence_single`, `canonical_Protein_position`, `canonical_Amino_acids`), and the raw and allele-model (`_AM`) values of `VAF`, `DEPTH` and `ALT_DEPTH`.
+
+**How to read it:**
+
+- In `mutations_vaf.pdf`, a healthy sample has a VAF distribution concentrated at low values (somatic mutations are rare in normal tissue). The presence of hyperbolas at low values of depth leading to high-VAF mutations suggests the VAF values are not reliable.
+- In the top-50 tables, check `DEPTH` and `ALT_DEPTH`: a high VAF supported by only a handful of reads is unreliable.
+- In `cohort_most_repeated_mutations.tsv`, a mutation with a very high `COUNT` (present in most samples) is almost certainly a mapping artefact or a very frequent mutation, it could also be a germline mutation that escaped the germline filter — inspect it before using it.
+- Compare `VAF` with `VAF_AM`: a large discrepancy means using the non-duplex molecules changed the estimate substantially, doubt about the trustworthiness of the VAF for those mutations.
+
+**Example (79 normal bladder samples):** the cohort's most repeated mutation is `chr13:18334872_G>A` (`CCG>T`), present in 53 of the samples, followed by `chr13:18334892_G>A` (`CCT>T`) in 52 — both non-coding and in the same locus, the classic signature of a mapping artefact. The top-VAF mutations in `all_samples` are non-exonic (`FILTER = not_in_exons`) with VAFs around 0.25–0.27 at depths of several thousand reads. These are likely missing germline mutations or mapping artifacts.
+
+### 9.6. VAF smoothing — `qc/vafsmoothing/`
+
+Raw VAFs are distorted by sequencing depth: a mutation seen in 1 read out of 6000 has a very different uncertainty from one seen in 10 out of 6000. This step estimates, per sample, how far the observed VAF distribution is from the expected one and applies a pseudocount-based correction, selecting the pseudocount weight that best matches the expected distribution. The corrected VAF is what the clonal-structure analyses (section 7) should use.
+
+**Where to find it:**
+
+| File | Content |
+|---|---|
+| `qc/vafsmoothing/corrections_per_sample_summary.tsv.gz` | One row per sample: `SAMPLE_ID`, `prior`, `avg_depth_sample`, `selected_weight`, `avg_depth_mutations`, `avg_depth_am_mutations`. |
+| `qc/vafsmoothing/mutations_with_smoothed_VAF.tsv.gz` | All mutations with the smoothed VAF added. |
+| `qc/vafsmoothing/mutations_with_final_selected_VAF_PSEUDO.tsv.gz` | All mutations with the final corrected VAF: `SAMPLE_ID`, `MUT_ID`, `ALT_DEPTH`, `DEPTH`, `VAF`, `ALT_DEPTH_AM`, `DEPTH_AM`, `VAF_AM`, `prior`, `avg_depth_sample`, `selected_weight`, `selected_VAF_PSEUDO`, `avg_depth_mutations`, `avg_depth_am_mutations`. |
+| `qc/vafsmoothing/distances/vaf_distance_summary_<sample>.tsv.gz` | Per sample, the observed-vs-expected VAF distance for each candidate pseudocount weight (one file per sample, plus `all_samples`). |
+| `qc/vafsmoothing/vaf_groups_per_sample.pdf` | VAF distributions per sample. |
+| `qc/vafsmoothing/vaf_pre_post_comparison.pdf` | Raw vs corrected VAF distributions. **look at this to understand the method** |
+| `qc/vafsmoothing/vaf_pseudocount_weights_comparison.pdf` | How the distance varies with the pseudocount weight, per sample. |
+
+**How to read it:**
+
+- In `corrections_per_sample_summary.tsv.gz`, `selected_weight` is the pseudocount weight chosen for the sample; a large `selected_weight` means the raw VAFs were strongly distorted and needed heavy correction.
+- In `vaf_pseudocount_weights_comparison.pdf`, the selected weight is the minimum of the distance curve. A flat curve means the correction is not well determined for that sample.
+- A large observed-vs-expected distance (visible in `distances/`) means individual raw VAF values do not reliably represent the real proportion of cells carrying the mutation — use `selected_VAF_PSEUDO` instead of `VAF` for any per-mutation clonal inference.
+- `vaf_pre_post_comparison.pdf` shows the effect of the correction on the cohort distribution.
+
+**Example (79 normal bladder samples):** all 79 samples plus `all_samples` have a distance summary (80 files). The selected weight is 1500 for both `P19_0001_BDO_01` and `P19_0001_BTR_01`, with priors of ~2.0e-7 and ~2.7e-7 and sample depths of ~5.5k and ~5.9k reads. For `P19_0001_BDO_01`, a mutation with `VAF = 1.6e-4` (1 alt read in 6225) is corrected to `selected_VAF_PSEUDO = 1.1e-4`.
+
+### 9.7. Omega flagging — `qc/omegaqc/omega_flagged/`
+
+Marks the genes and samples whose omega (dN/dS) estimates are unreliable because their neutral mutation density is an outlier. The flagging reuses the z-score rule of section 9.2, applied per cohort, and the flagged entries are annotated in the main omega table so that they can be excluded from selection calls.
+
+**Where to find it:**
+
+| File | Content |
+|---|---|
+| `qc/omegaqc/omega_flagged/debug.{npa,syn}_flagged_gene.tsv` | Flagged genes: `cohort`, `gene`, `reason_exclusion`. |
+| `qc/omegaqc/omega_flagged/debug.{npa,syn}_flagged_sample.tsv` | Flagged samples: `cohort`, `sample`, `reason_exclusion`. |
+| `qc/omegaqc/omega_flagged/flagged_heatmap_{npa,syn}.{gene,sample}.png` | Flagged genes (rows) × cohorts (columns), coloured by failure reason. |
+| `qc/omegaqc/omega_flagged/flagged_gene.{gene,sample}.cases_summary.png` | Count of flagged cases per gene or per sample, split by reason. |
+
+The same flags are written back into `selection/omega/omega.flagged_annotated.tsv`, which is the table to use when you want the omega estimates with the flags attached.
+
+**How to read it:**
+
+- `reason_exclusion` is either `high_mutdensity - zscore > 2` or `low_mutdensity - zscore < -2`. A gene flagged as high-density has an inflated neutral rate, which biases its omega downward; a sample flagged as low-density has too few mutations for a stable estimate.
+- A gene flagged in **every** cohort (a full row in the heatmap) is a systematic problem of the locus, not of a subgroup.
+- A sample flagged in several cohorts is a stronger exclusion candidate than one flagged in a single subgroup.
+- **Do not report a selection call for a flagged gene/sample without an explicit justification.**
+
+**Example (79 normal bladder samples):** the flagged genes are `FOXQ1` and `TERTpromoter`, both `high_mutdensity - zscore > 2`; `TERTpromoter` is flagged in all five cohorts, `FOXQ1` in `BladderlocationDome` and `SexM`. The flagged samples are `P19_0001_BDO_01` and `P19_0052_BDO_01` (`low_mutdensity - zscore < -2`) and `P19_0002_BTR_01` and `P19_0008_BTR_01` (`high_mutdensity - zscore > 2`) — exactly the samples flagged in section 9.2.
+
+### 9.8. dN/dS agreement — `qc/omegaqc/compare_dnds_values/`
+
+Compares the per-sample omega estimates with two independent references: the **global-loc** omega (estimated with a global dN/dS across the cohort) and **dNdScv**. Agreement between the three methods is a sanity check on the per-sample estimates; large disagreement points to low-burden or profile-unstable samples.
+
+**Where to find it:**
+
+| File | Content |
+|---|---|
+| `qc/omegaqc/compare_dnds_values/filtered_omega_omegaglobal_table.tsv` | Per gene-sample-impact row: `gene`, `sample`, `impact`, `mutations_omega`, `dnds_omega`, `pvalue_omega`, `lower_omega`, `upper_omega`, `pvalue_adj_omega`, and the matching `mutations_omegaglobal`, `dnds_omegaglobal`, `pvalue_omegaglobal`, `lower_omegaglobal`, `upper_omegaglobal`, `pvalue_adj_omegaglobal`. |
+| `qc/omegaqc/compare_dnds_values/filtered_omega_dndscv_table.tsv` | The same layout against dNdScv: `mutations_dndscv`, `dnds_dndscv`, `pvalue_dndscv`, plus the omega columns. |
+| `qc/omegaqc/compare_dnds_values/<group>_omega_vs_{omegaglobal,dndscv}_qc_summary_plot.pdf` | Scatter of the two estimates per group, with the identity line. |
+
+**How to read it:**
+
+- In the summary plots, points on the diagonal mean the two methods agree. Systematic departure from the diagonal (a slope different from 1) means one method is biased for that group.
+- In the tables, compare `dnds_omega` with `dnds_omegaglobal` / `dnds_dndscv` row by row; a large ratio with a non-significant `pvalue_omega` is a low-burden estimate and should not be reported.
+- The `ALL_GENES` rows are the cohort-level check: if the three methods disagree there, the problem is global rather than sample-specific.
+- Use this step together with 9.7: a sample flagged as low-density will typically also disagree with the references.
+
+**Example (79 normal bladder samples):** the omega-vs-global-loc table has 2252 gene-sample-impact rows and the omega-vs-dNdScv table 2707. At the cohort level (`ALL_GENES`, `BladderlocationDome`) the three methods agree closely — `dnds_omega = 2.286` vs `dnds_omegaglobal = 2.282` for missense and `14.56` vs `14.55` for truncating — so the per-sample estimates are consistent with the references in this run.
+
+### 9.9. Cross-sample contamination — `qc/contamination/`
+
+Estimates whether a sample contains DNA from another sample of the cohort. The logic is that germline variants are sample-specific: if a sample carries a substantial fraction of the germline variants of another sample, it is contaminated by it. The same comparison is also run between the somatic calls and the germline calls, to detect germline variants that leaked into the somatic set.
+
+**Where to find it:**
+
+| File | Content |
+|---|---|
+| `qc/contamination/contaminated_samples.detailed.tsv` | One row per contaminated sample: `SAMPLE_ID`, `MAX_PROPORTION_GERMLINE_FROM_SOURCE`, `SOURCE_SAMPLEID_COUNTS` (e.g. `[(12, 'P19_0019_BDO_01')]` = 12 shared variants from that source). |
+| `qc/contamination/contaminated_samples.detailed.long.tsv` | The same information in long format: `SAMPLE_ID`, `MAX_PROPORTION_GERMLINE_FROM_SOURCE`, `SHARED_VARIANT_COUNT`, `SOURCE_SAMPLEID`. |
+| `qc/contamination/sample_SNP_mutation_freq.tsv` / `.pdf` | Per sample: `SAMPLE_ID`, `germline_count`, `remaining_germline`, `somatic_count`, `prop_somatic_SNPs`. |
+| `qc/contamination/<sample>.germline_variants_in.<other>.tsv` | The shared germline variants between a pair of samples: `MUT_ID`, `canonical_SYMBOL`, `ALT_DEPTH_dest`, `DEPTH_dest`, `VAF_dest`, `canonical_Consequence_broader`, `FILTER_dest`, and the matching `ALT_DEPTH_source`, `DEPTH_source`, `VAF_source`, `FILTER_source`. |
+| `qc/contamination/{allmutations_vs_germline, somatic_vs_germline, germline_vs_germline, normalized.germline_vs_germline, contamination.somatic_vs_remaininggermline, contamination.somatic_vs_remaininggermline.numbers}.pdf` | Cohort-level plots of the different comparisons. |
+
+**How to read it:**
+
+- `MAX_PROPORTION_GERMLINE_FROM_SOURCE` is the fraction of the sample's germline variants that are also present in the suspected source. Values above ~0.3–0.5 indicate real contamination; the higher the value, the stronger the evidence.
+- `SOURCE_SAMPLEID_COUNTS` names the suspected contaminant and the number of shared variants — check that the source is a plausible one (same sequencing/processing batch).
+- In `sample_SNP_mutation_freq.tsv`, a high `prop_somatic_SNPs` means many germline SNPs were classified as somatic, which is the expected consequence of contamination, and even if there is no clear contamination source, this could be that the source has not been analyzed in this cohort.
+- In the pair files, a shared variant with `VAF_dest ≈ VAF_source ≈ 1.0` is a germline variant present in both samples (not interesting); a shared variant with a low VAF in the destination is the contamination signal.
+- A contaminated sample invalidates the somatic/germline classification for that sample: exclude it or re-run it after filtering all the shared mutations.
+- Note that small panels with very few SNPs could lead to misleading contamination results. Do not only look at the proportions but also at the numbers.
+
+**Example (79 normal bladder samples):** 18 samples are reported as contaminated. The strongest cases are `P19_0008_BDO_01` (66.7% of its germline variants shared with `P19_0019_BDO_01`, 16 variants) and `P19_0008_BTR_01` (65.2%, 15 variants), followed by `P19_0003_BDO_01` (52.9% from `P19_0050_BTR_01`) and `P19_0002_BTR_01` (52.2% from `P19_0019_BDO_01`). Note that `P19_0002_BTR_01` and `P19_0008_BTR_01` are also flagged as high-density in sections 9.2 and 9.7 — contamination is the likely explanation for their excess mutations.
+
+### 9.10. Global-loc omega evaluation — `qc/evaluate_omega_globalloc/`
+
+Evaluates the global-loc omega model itself: for each sample and each gene it compares the observed number of synonymous mutations with the number predicted by the global-loc estimate. A good fit (high R², low p-value of the regression) means the global-loc model explains the synonymous counts of that sample/gene, which is the assumption behind using it as a reference in section 9.8.
+
+**Where to find it:** `qc/evaluate_omega_globalloc/omega_qc.plots/`, with one set of files per scope (`all_samples`, `groups`, `samples`):
+
+| File | Content |
+|---|---|
+| `omega_qc.<scope>.general_scatter.png` | Observed vs estimated synonymous counts across all genes and samples, with the identity line. |
+| `omega_qc.<scope>.per_gene_separated.pdf` / `.per_sample_separated.pdf` | The same scatter, one panel per gene / per sample. |
+| `omega_qc.<scope>.genes_grid.png` / `.samples_grid.png` | Grid of per-gene / per-sample panels. |
+| `omega_qc.<scope>.genes_grid_results.tsv` / `.samples_grid_results.tsv` | Fit statistics: `GENE`/`SAMPLE`, `R_squared`, `p_value`, `number_mutations`. |
+| `omega_qc.<scope>.genes_grid_nonsignificant.tsv` / `.samples_grid_nonsignificant.tsv` | The entries whose fit is not significant. |
+| `omega_qc.<scope>.progressive_genes.png` / `.progressive_samples.png` | R² and number of mutations sorted along the genes/samples. |
+
+**How to read it:**
+
+- In `*_results.tsv`, a high `R_squared` with a small `p_value` means the global-loc model fits that sample/gene well. Entries in `*_nonsignificant.tsv` are the ones where the model does not explain the synonymous counts — usually low-mutation samples.
+- `number_mutations` is the key covariate: a low R² on a sample with few mutations is expected and not alarming.
+- The `progressive_*` plots make the relationship explicit: R² rises with the number of mutations.
+- Use this step to decide whether the global-loc reference used in 9.8 is trustworthy for a given sample.
+
+**Example (79 normal bladder samples):** `omega_qc.samples.samples_grid_results.tsv` reports, for example, `P19_0001_BDO_01` with `R_squared = 0.50`, `p_value = 0.002` and 9 mutations, and `P19_0001_BTR_01` with `R_squared = 0.38`, `p_value = 0.011` and 14 mutations. The non-significant list contains low-mutation samples such as `P19_0036_BTR_01` (`R_squared = 0.0008`, `p_value = 0.92`, 4 mutations) and `P19_0052_BDO_01` (`R_squared = 0.11`, `p_value = 0.20`, 9 mutations) — the latter is also flagged as low-density in 9.2 and 9.7.
 
 ---
 
@@ -449,13 +696,15 @@ The `qc/` directory collects all quality-control views. **Run through this list 
 A quick map from biological question to the outputs you should look at:
 
 | Question | Start here | Then check |
-|---|---|---|
+| --- | --- | --- |
 | Is my data of good quality? | `depths/summary/*.avgdepth_per_sample.tsv`, `qc/` (all) | `plots/mutations_summary/` (filter stats) |
 | How many mutations does each sample carry? | `mutdensity/all_mutdensities.tsv` | `plots/mutations_summary/` (per-sample counts) |
-| Which mutational processes are active? | `mutational_profile/`, `signatures/sigprofilerassignment/` | `qc/mutational_profiles_comparison/` |
-| Which genes show positive selection? | `selection/omega/estimator/all_omegas.tsv` + `selection/omegagloballoc/estimator/all_omegas_global_loc.tsv` | `selection/omega_covariates/`, `selection/dndscv/cv/all_dNdScv.cv.tsv`, `selection/oncodrivefml/` |
-| Which specific sites/residues are selected? | `selection/sitecomparison/bckg_single_count_single/*.comparison.tsv.gz` | `plots/selection/oncodrive3d/chimerax/` |
-| Do I have enough mutations to trust a selection call? | `plots/saturation_proportions/` | `plots/gene_subgenic_selection/` |
+| Which mutational processes are active? | `mutational_profile/`, `signatures/` | `qc/mutational_profiles_comparison/` |
+| Which genes show positive selection? | `selection/omega/estimator/all_omegas.tsv` + `selection/omegagloballoc/estimator/all_omegas_global_loc.tsv` | `selection/omega_covariates/`, `selection/dndscv/cv/all_dNdScv.cv.tsv`, `selection/oncodrivefml/` , `selection/oncodrive3d/` |
+| Which specific sites/residues are selected? | `selection/sitecomparison/bckg_single_count_single/*.comparison.tsv.gz` | `selection/sitecomparison/bckg_single_count_multi/*.comparison.tsv.gz` |
+| Do I have enough mutations to trust a selection call? | `qc/mutdensityqc/` | `qc/metrics_vs_depth/` |
+| How close is the cohort to see all possible mutations? | `plots/saturation_proportions/` | |
+| Do you know which mutations or regions of the gene drive the selection signal? | `plots/gene_subgenic_selection/` | |
 | What is the clonal architecture of each sample? | Mutated-genome columns in `mutations/clean_somatic/` | `plots/needle_plots/` |
 | Does a covariate (age, smoking, ...) explain variation? | `regressions/<analysis>/regressions/` | `plots/interindividual_variability/` |
 | Are two groups of samples different? | `mutdensity_adjusted/all_adjusted_mutdensities.tsv` (group columns) | `plots/selection_summary/` |
