@@ -25,7 +25,7 @@ This document explains **what deepCSA computes** and **how each output should be
 **Where to find it.**
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `depths/individual/` | Per-position depth table, one column per sample. |
 | `depths/summary/` | Average depth per sample/gene for three region definitions: `exons`, `exons_cons` (exons within the consensus panel), `all_cons` (all well-covered regions). |
 | `depths/plots_per_group/` | Depth distribution plots per sample and per group. |
@@ -51,16 +51,22 @@ Mutations are labelled **germline** (present in multiple samples, likely inherit
 **Where to find it.**
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `mutations/germline_somatic/` | All calls with their germline/somatic label. |
 | `mutations/clean_somatic/` | Somatic calls after all filtering — **this is the main mutation table used downstream**. |
 | `mutations/clean_germline_somatic/` | Cleaned germline + somatic calls. |
+| `mutations/filtering_qc/` | Pre/post filtering comparison (`prepost.*`): panel impact, per-sample/per-gene counts, inconsistent filtering, filtered hotspots, sequential attrition, criteria overlap, VAF distortion. |
 | `processing_files/flagged_positions/` | Positions flagged by the cohort-level filters. |
 | `plots/mutations_summary/` | PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type). |
 
 **How to interpret it.**
 
 - The **number of mutations removed by each filter** is shown in the `mutations_summary` PDFs. A large fraction removed by `other_sample_SNP` usually indicates shared germline variants that were not filtered upstream; a large fraction removed by depth/VAF filters may indicate low-quality calling.
+- `mutations/filtering_qc/prepost.sequential_attrition.tsv` gives the same information as a table: mutations removed by each criterion, applied in the order of `filter_criteria` / `filter_criteria_somatic`. Because the order matters, a mutation flagged by several criteria is attributed to the first one that removes it.
+- `mutations/filtering_qc/prepost.criteria_overlap.distribution.tsv` counts how many criteria flag each mutation. A large mass at `N_CRITERIA > 1` means the filters are redundant; a large mass at `N_CRITERIA == 1` means each filter contributes independently.
+- `mutations/filtering_qc/prepost.inconsistent_filtering.tsv` lists mutations whose pre-filter and post-filter status disagree. These are usually mutations that were already flagged in the pre-filter MAF but survived into the clean set (or vice versa) and are worth inspecting before trusting the clean table.
+- `mutations/filtering_qc/prepost.panel_impact.tsv` quantifies how much of the called mutation set lies outside the consensus panel. A high `not_covered` proportion means the panel is restrictive relative to the capture; those mutations are excluded from every downstream cohort-level metric.
+- `mutations/filtering_qc/prepost.vaf_distortion.*.pdf` plots `VAF` against `VAF_AM` for the filtered mutations. Points far from the diagonal are the ones the VAF-distortion filter targets (`VAF_AM / VAF > vaf_distortion_threshold`); a per-criterion panel shows which filter is responsible for each cluster.
 - Downstream analyses (density, profiles, selection) use the **clean somatic** set. If your biological question concerns germline variation, use `clean_germline_somatic` instead.
 - The **needle plots** (`plots/needle_plots/`) show, per sample and per gene, the VAF of each mutation against the gene's depth — useful to visually inspect clonal substructure (a mutation present in a subset of cells shows a lower VAF than the dominant clone).
 
@@ -74,7 +80,7 @@ Mutations are labelled **germline** (present in multiple samples, likely inherit
 **Where to find it.**
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `mutdensity/individual_vals/` | Flat density per sample/gene/region. |
 | `mutdensity_adjusted/individual_vals/` | Trinucleotide-adjusted density per sample/gene/region. |
 | `qc/mutdensityqc/` | QC plots of density per sample and per gene. |
@@ -119,7 +125,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Key columns** (in `estimator/output_mle.<sample>.tsv` and the cohort tables):
 
 | Column | Meaning |
-|---|---|
+| --- | --- |
 | `dnds` | Point estimate of the selection ratio. |
 | `lower` / `upper` | Confidence interval. |
 | `pvalue` | P-value for `dnds > 1`. |
@@ -145,7 +151,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Fitting methods.** For each gene (and for the all-samples pooled estimate), dN/dS is computed with four complementary methods, each reported under its own suffix:
 
 | Suffix | Method | Model |
-|---|---|---|
+| --- | --- | --- |
 | `dndscv` | `fit_dndscv` | Poisson penalised LRT; the MAP neutral density plays a pivotal role. Closest to a verbatim dNdScv. |
 | `map` | `fit_map` | Gamma–Poisson (negative-binomial) LRT with the MAP neutral density. |
 | `posmar` | `fit_posterior_marginal` | Gamma–Poisson LRT where the gamma component is the *posterior* of the background gamma per gene (a posterior-marginal model). |
@@ -154,7 +160,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Where to find it.** `selection/omega_covariates/` — one set of files **per group** (the group name is taken from your `features_groups_list`):
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `data.<group>.tsv` | Parsed and augmented sample–gene table (counts, offsets, PC1–PC20). |
 | `omega.<group>.tsv` | Per sample–gene dN/dS estimates (skipped when `omega_covariates_all_samples = true`). |
 | `omega.<group>.grouped.tsv` | Per-gene dN/dS estimates with all samples in the group pooled. |
@@ -162,7 +168,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Key columns** (in `omega.<group>.tsv` / `omega.<group>.grouped.tsv`). For each method suffix `<m>` ∈ {`dndscv`, `map`, `posmar`, `loc`} and each consequence `<c>` ∈ {`mis`, `trunc`}:
 
 | Column | Meaning |
-|---|---|
+| --- | --- |
 | `omega_<c>_<m>` | Point estimate of the dN/dS ratio. |
 | `low_<c>_<m>` / `high_<c>_<m>` | Profile-likelihood confidence interval. |
 | `pval_<c>_<m>` | Likelihood-ratio-test p-value for `omega > 1` (positive selection). |
@@ -201,7 +207,7 @@ Shared columns: `gene_id`, `sample_id` (per-sample files only), `n_syn` / `n_mis
 **Where to find it.**
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `selection/dndscv/cv/` | `*.cv.tsv` — per-gene dN/dS with covariate-adjusted estimates. |
 | `selection/dndscv/persample/` | `*.globaldnds.tsv` — per-sample global dN/dS. |
 | `selection/dndscv/local/` | `*.loc.tsv` — local (per-gene) dN/dS. |
@@ -266,7 +272,7 @@ Shared columns: `gene_id`, `sample_id` (per-sample files only), `n_syn` / `n_mis
 The `qc/` directory collects all quality-control views. **Run through this list before trusting any biological conclusion.**
 
 | QC output | What it checks | What to look for |
-|---|---|---|
+| --- | --- | --- |
 | `qc/metrics_vs_depth/` | Whether mutation density and omega estimates are confounded by sequencing depth. | Samples/genes whose metric values drift with depth should be treated with caution (or excluded). |
 | `qc/mutdensityqc/` | Density distributions per sample and per gene. | Outlier samples with extreme burden. |
 | `qc/trinucleotide_proportions/` | Trinucleotide composition of the panel vs the genome. | Large deviations indicate a biased capture. |
@@ -283,7 +289,7 @@ The `qc/` directory collects all quality-control views. **Run through this list 
 A quick map from biological question to the outputs you should look at:
 
 | Question | Start here | Then check |
-|---|---|---|
+| --- | --- | --- |
 | Is my data of good quality? | `depths/summary/`, `qc/` (all) | `plots/mutations_summary/` (filter stats) |
 | How many mutations does each sample carry? | `mutdensity/individual_vals/` | `plots/mutations_summary/` (per-sample counts) |
 | Which mutational processes are active? | `mutational_profile/`, `signatures/sigprofilerassignment/` | `qc/mutational_profiles_comparison/` |

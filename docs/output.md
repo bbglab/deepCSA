@@ -6,7 +6,7 @@ This document describes the output produced by the pipeline: what each directory
 
 > **Looking for how to interpret a specific metric?** The [Computed metrics](metrics.md) document explains what each analysis computes, the meaning of its columns, and how to read the results — including a question-by-question [interpretation guide](metrics.md#interpretation-guide-where-to-start). Use this document to find *where* an output lives, and that document to understand *what it means*.
 
-## Pipeline overview 
+## Pipeline overview
 
 The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes data using the following steps:
 
@@ -53,7 +53,8 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 ├── mutations
 │   ├── germline_somatic           # all calls labelled germline + somatic
 │   ├── clean_somatic              # somatic calls after filtering
-│   └── clean_germline_somatic     # cleaned germline + somatic
+│   ├── clean_germline_somatic     # cleaned germline + somatic
+│   └── filtering_qc               # pre/post filtering comparison (prepost.*)
 ├── mutational_profile             # trinucleotide profiles (all / exons / introns / non-prot / synonymous)
 ├── mutdensity
 │   └── individual_vals            # flat mutation density per sample/group
@@ -212,6 +213,17 @@ Optional (subgenic / domain expansion):
 - `mutations/germline_somatic/`
 - `mutations/clean_somatic/`
 - `mutations/clean_germline_somatic/`
+- `mutations/filtering_qc/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/compare_pre_post_filtering.py`). Every file is prefixed with `prepost.`:
+  - `prepost.panel_impact.tsv` / `.pdf` — how many mutations fall inside vs outside the consensus panel, and the proportion.
+  - `prepost.not_covered.hotspots.tsv` — hotspot mutations discarded because they are outside the consensus panel.
+  - `prepost.overlap.tsv` — one row per mutation with its `pass` / `filtered` status after filtering.
+  - `prepost.mutation_status.tsv` — the same status, keyed by `MUT_ID` only.
+  - `prepost.inconsistent_filtering.tsv` / `.criteria.tsv` — mutations whose pre/post status disagrees, plus a breakdown by the criteria that flagged them.
+  - `prepost.counts_per_sample.tsv` / `prepost.counts_per_gene.tsv` — pre, post and filtered counts with the filtered proportion.
+  - `prepost.filtered_hotspots.tsv` / `.summary.tsv` — hotspot mutations removed by the filters.
+  - `prepost.sequential_attrition.tsv` / `.pdf` — mutations removed by each filter criterion, applied in the configured order.
+  - `prepost.criteria_overlap.tsv` / `.distribution.tsv` / `.pdf` — how many criteria flag each mutation, and the overlap between criteria.
+  - `prepost.vaf_distortion.filtered.pdf` / `.per_criterion.pdf` — VAF vs `VAF_AM` scatter for filtered mutations, overall and per criterion.
 - `processing_files/sumannotation/`, `processing_files/flagged_positions/`
 
 ## Basic analysis
@@ -389,6 +401,10 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 
 ### Outputs
 
+- `mutations/filtering_qc/` — the `prepost.*` tables and plots listed under [Mutation preprocessing](#mutation-preprocessing).
+- `processing_files/flagged_positions/` — positions flagged by the cohort-level filters.
+- `processing_files/mutations_matrix/` — the mask matrix built from the flagged positions.
+
 ### Examples
 
 These are some examples of it:
@@ -408,4 +424,3 @@ These are some examples of it:
 - `multiqc/`
 - `pipeline_info/`
 - `processing_files/input_vcfs/` (when `--input_maf` is used)
-
