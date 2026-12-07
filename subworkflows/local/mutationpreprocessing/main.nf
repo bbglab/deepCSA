@@ -69,19 +69,15 @@ workflow MUTATION_PREPROCESSING {
 
     VCF2MAF(vcfs, summary_of_mutations)
 
-    FILTEREXONS(VCF2MAF.out.maf, bedfile_exons)
-
-    FILTERPANEL(FILTEREXONS.out.maf, bedfile)
-
     // Apply Nanoseq mask only if species is human
     masks_applied = false
     if (params.vep_species == "homo_sapiens"){
         // Apply SNP filter only if nanoseq_snp is provided
         if (params.nanoseq_snp) {
-            FILTERNANOSEQSNP(FILTERPANEL.out.maf, nanoseq_snp_file)
+            FILTERNANOSEQSNP(VCF2MAF.out.maf, nanoseq_snp_file)
             masks_applied = true
         }
-        filtered_maf_snp = params.nanoseq_snp ? FILTERNANOSEQSNP.out.maf : FILTERPANEL.out.maf
+        filtered_maf_snp = params.nanoseq_snp ? FILTERNANOSEQSNP.out.maf : VCF2MAF.out.maf
 
         // Apply NOISE filter only if nanoseq_noise is provided
         if (params.nanoseq_noise) {
@@ -92,8 +88,12 @@ workflow MUTATION_PREPROCESSING {
     }
     filtered_maf_panels = masks_applied ? filtered_maf_masks : FILTERPANEL.out.maf
 
+    FILTEREXONS(filtered_maf_panels, bedfile_exons)
+
+    FILTERPANEL(FILTEREXONS.out.maf, bedfile)
+
     // Join all samples' MAFs and put them in a channel to be merged
-    filtered_maf_panels.map{ it -> it[1] }.collect().map{ it -> [[ id:"all_samples" ], it]}.set{ samples_maf }
+    FILTERPANEL.out.maf.map{ it -> it[1] }.collect().map{ it -> [[ id:"all_samples" ], it]}.set{ samples_maf }
     
     MERGEBATCH(samples_maf)
 
