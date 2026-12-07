@@ -1,0 +1,74 @@
+name: omega_covariates_run
+description: |
+  Run the omega (dN/dS) estimation with covariates, where the background mutation
+  rate is modelled as a function of user-supplied covariates (by default the
+  PC1-PC20 epigenomic components). Produces the per-group data table, the omega
+  estimates and the grouped omega table.
+keywords:
+  - omega
+  - dnds
+  - selection
+  - covariates
+tools:
+  - omega_covariates:
+      description: |
+        Omega estimation with covariate-adjusted background mutation rates.
+      homepage: https://github.com/bbglab/omega
+      documentation: https://github.com/bbglab/omega
+      licence: ["MIT"]
+input:
+  - mutability_tables:
+      type: file
+      description: Mutability tables produced by the omega preprocessing step.
+      pattern: "*.tsv"
+  - mutations_tables:
+      type: file
+      description: Mutation tables produced by the omega preprocessing step.
+      pattern: "*.tsv"
+  - depths_tables:
+      type: file
+      description: Per-sample depth tables.
+      pattern: "*.tsv"
+  - meta2:
+      type: map
+      description: Groovy Map containing panel information, e.g. `[ id:'consensus' ]`.
+  - consensus_panel:
+      type: file
+      description: Consensus panel used to define the analysed regions.
+      pattern: "*.tsv"
+  - context_counts:
+      type: file
+      description: Trinucleotide context counts used to compute the mutability.
+      pattern: "*.tsv"
+  - covariates:
+      type: file
+      description: Covariate table with one row per region and one column per covariate.
+      pattern: "*.tsv"
+  - grouping_files:
+      type: file
+      description: JSON file defining the sample groups.
+      pattern: "*.json"
+  - group:
+      type: string
+      description: Name of the sample group being processed.
+output:
+  - data_grouped:
+      type: file
+      description: Per-group data table with the covariates and the observed counts.
+      pattern: "data.*.tsv"
+  - omega:
+      type: file
+      description: Omega estimates per gene and sample.
+      pattern: "omega.*.tsv"
+  - omega_grouped:
+      type: file
+      description: Omega estimates aggregated per group.
+      pattern: "omega.*.grouped.tsv"
+  - versions:
+      type: file
+      description: File containing software versions.
+      pattern: "versions.yml"
+authors:
+  - "@ferriolcalvet"
+maintainers:
+  - "@ferriolcalvet"
