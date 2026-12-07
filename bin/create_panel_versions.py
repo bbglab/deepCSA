@@ -83,7 +83,6 @@ def create_panel_versions(input_path: str, output_prefix: str, batch_size: int =
     the input file size. Each output file is written incrementally (header once,
     then appended batches) instead of holding the full table in memory.
 
-    \b
     INPUT_PATH: Path to the annotated TSV file.
     OUTPUT_PREFIX: Prefix for the output files (e.g., 'output/panel').
     BATCH_SIZE: Number of rows processed per batch.
@@ -113,11 +112,14 @@ def create_panel_versions(input_path: str, output_prefix: str, batch_size: int =
         if batch.height == 0:
             return
         path = output_paths[name]
-        batch.write_csv(
-            path,
-            separator="\t",
-            include_header=not header_written[name],
-        )
+        # Polars' write_csv always truncates the target file, so subsequent
+        # batches must be appended explicitly in append mode.
+        with open(path, "a" if header_written[name] else "w", newline="") as fh:
+            batch.write_csv(
+                fh,
+                separator="\t",
+                include_header=not header_written[name],
+            )
         header_written[name] = True
 
     try:

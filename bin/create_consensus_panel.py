@@ -102,25 +102,42 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
     if passing_positions.is_empty():
         raise ValueError("No positions pass the consensus criteria. Adjust parameters or check input data.")
 
-    # Load the (much smaller) compact annotation panel and keep only the
-    # positions that passed the depth compliance filter.
-    compact_annot_panel_df = pl.read_csv(compact_annot_panel_path, separator="\t")
+    # Stream the compact annotation panel in batches and write the matching
+    # positions incrementally, so the full panel is never held in memory.
+    output_path = f"consensus.{version}.tsv"
+    header_written = False
+    n_written = 0
 
-    consensus_panel = compact_annot_panel_df.join(
-        passing_positions,
-        on=["CHROM", "POS"],
-        how="inner"
+    reader = pl.read_csv_batched(
+        compact_annot_panel_path,
+        separator="\t",
+        batch_size=batch_size,
     )
-    if gene_list and version != 'all':
-        consensus_panel = consensus_panel.filter(pl.col("GENE").is_in(gene_list))
+    while True:
+        batches = reader.next_batches(1)
+        if not batches:
+            break
+        batch = batches[0]
 
-    consensus_panel = consensus_panel.sort(["CHROM", "POS", "REF", "ALT"])
+        batch = batch.join(passing_positions, on=["CHROM", "POS"], how="inner")
+        if gene_list and version != 'all':
+            batch = batch.filter(pl.col("GENE").is_in(gene_list))
+        if batch.height == 0:
+            continue
 
-    if consensus_panel.is_empty():
+        # Sort within the batch only (the full table is never in memory).
+        batch = batch.sort(["CHROM", "POS", "REF", "ALT"])
+
+        # Polars' write_csv truncates the file, so append explicitly.
+        with open(output_path, "a" if header_written else "w", newline="") as fh:
+            batch.write_csv(fh, separator="\t", include_header=not header_written)
+        header_written = True
+        n_written += batch.height
+
+    if not header_written:
         raise ValueError("No positions pass the consensus criteria. Adjust parameters or check input data.")
-    consensus_panel.write_csv(f"consensus.{version}.tsv", separator="\t")
 
-    click.echo(f"Consensus panel written: {consensus_panel.height} positions")
+    click.echo(f"Consensus panel written: {n_written} positions")
 
     # Per-sample count of failing cells among the positions that passed the
     # compliance threshold.
