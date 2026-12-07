@@ -75,7 +75,7 @@ PANEL_IMPACT_DICT = {
 }
 
 
-def create_panel_versions(input_path: str, output_prefix: str, batch_size: int = 100_000) -> None:
+def create_panel_versions(input_path: str, output_prefix: str, batch_size: int = 50_000) -> None:
     """
     Generates panel subsets from a VEP-annotated file using Polars.
 

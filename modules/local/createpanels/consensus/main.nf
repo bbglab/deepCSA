@@ -30,10 +30,13 @@ process CREATECONSENSUSPANELS {
                     ${target_genes} \\
                     ;
 
+    mkdir temp_sort_directory;
+
     bedtools merge \\
             -i <(
             tail -n +2 consensus.${prefix}.tsv | \\
-            awk -F'\\t' '{print \$1, \$2-1, \$2}' OFS='\\t' | uniq
+            awk -F'\\t' '{print \$1, \$2-1, \$2}' OFS='\\t' | \\
+                sort -k1,1 -k2,2n -T temp_sort_directory | uniq
             ) > consensus.${prefix}.bed;
 
     cat <<-END_VERSIONS > versions.yml

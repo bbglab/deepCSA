@@ -88,7 +88,7 @@ def _passing_positions(depths_path, consensus_min_depth, compliance_threshold, b
     return passing_positions, failing_df
 
 
-def create_consensus_panel(compact_annot_panel_path, depths_path, version, consensus_min_depth, compliance_threshold, genes=None, batch_size=100_000):
+def create_consensus_panel(compact_annot_panel_path, depths_path, version, consensus_min_depth, compliance_threshold, genes=None, batch_size=50_000):
     gene_list = [g.strip() for g in genes.split(",")] if genes else None
     if gene_list and version in ['introns_intergenic', 'non_protein_affecting']:
         gene_list.append('-')
@@ -155,7 +155,7 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
 @click.option('--consensus_min_depth', type=int, required=True, help='Minimum depth for consensus.')
 @click.option('--compliance_threshold', type=float, default=0.8, show_default=True, help='Compliance threshold (fraction of samples required to meet min depth).')
 @click.option('--genes', default=None, help='Comma-separated list of genes to filter (e.g., TP53,KRAS,BRAF).')
-@click.option('--batch_size', type=int, default=100_000, show_default=True, help='Number of depth rows processed per batch.')
+@click.option('--batch_size', type=int, default=50_000, show_default=True, help='Number of depth rows processed per batch.')
 def main(compact_annot_panel_path, depths_path, version, consensus_min_depth, compliance_threshold, genes, batch_size):
     """
     CLI entry point for creating a consensus panel.
