@@ -18,7 +18,8 @@ process SORT_MERGED_PANEL {
     """
     echo "[SORT_MERGED_PANEL] Sorting panel for ${meta.id}"
     head -n 1 ${panel} > sorted.tmp
-    tail -n +2 ${panel} | awk 'BEGIN{OFS="\\t"} {sub(/^chr/,"",\$1); print}' | sort -k1,1V -k2,2n | awk 'BEGIN{OFS="\\t"} {print "chr"\$0}' >> sorted.tmp
+    mkdir temp_sort_directory
+    tail -n +2 ${panel} | awk 'BEGIN{OFS="\\t"} {sub(/^chr/,"",\$1); print}' | sort -k1,1V -k2,2n -T temp_sort_directory | awk 'BEGIN{OFS="\\t"} {print "chr"\$0}' >> sorted.tmp
     mv sorted.tmp ${panel.getBaseName()}.sorted.tsv
 
     cat <<-END_VERSIONS > versions.yml
