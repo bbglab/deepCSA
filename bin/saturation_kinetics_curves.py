@@ -178,7 +178,7 @@ def interval_mid_values(y):
 def plot_empirical_discovery(gene, mutations_dict, df_panel_dict, subsampling_rates, sites='genomic',
                              impact="protein_affecting",
                              pdf=None):
-    click.echo("Plotting empirical discovery")
+    click.echo("\tPlotting empirical discovery")
     x, mean, err_low, err_high = empirical_discovery_index_curve(gene, mutations_dict, df_panel_dict, subsampling_rates, sites = sites)
     fig, ax1 = plt.subplots(figsize=(2,2))
 
@@ -213,7 +213,7 @@ def plot_slope_comparison(gene, x_empirical, y_empirical, y_theoretical,
     slope against the proportion of positions covered at the middle of each
     interval.
     """
-    click.echo(f"Plotting slope comparison for {gene}")
+    click.echo(f"\tPlotting slope comparison")
 
     midpoints = interval_midpoints(x_empirical)
     proportions_empirical = interval_mid_values(y_empirical)
@@ -278,7 +278,8 @@ def main_empirical(sample,
     all_curve_records = []
 
     for gene in genes_list:
-        try:
+        # try:
+            click.echo(f"Plotting for {gene}:")
             plot_empirical_discovery(gene, mutations_dict, df_panel_dict, subsampling_rates, sites=sites,
                                      impact=impact, pdf=empirical_pdf)
 
@@ -301,6 +302,12 @@ def main_empirical(sample,
             elif sites == 'genomic':
                 mutability_gene = mutability_gene.groupby(['GENE', 'POS']).agg({'MUTRATE': 'sum', 'DEPTH': 'mean'}).reset_index()
             
+            # remove positions with depth == 0
+            zero_depth_mask = mutability_gene["DEPTH"] == 0
+            if zero_depth_mask.sum() > 0:
+                click.echo(f"\tRemoving {zero_depth_mask.sum()} positions with 0 depth")
+                mutability_gene = mutability_gene[~zero_depth_mask]
+
             mutability_gene['MUTABILITY'] = mutability_gene.apply(lambda s: (s['MUTRATE'] / s['DEPTH']), axis=1)
 
             if sites == 'residue':
@@ -374,6 +381,7 @@ def main_empirical(sample,
                     'IS_OBSERVED': False,
                 })
 
+            click.echo("\tPlotting empirical and theoretical curves")
             # plot
             fig, ax1 = plt.subplots(figsize=(2,2))
             ax1.set_xscale('log')
@@ -414,9 +422,9 @@ def main_empirical(sample,
                                   slopes_empirical, slopes_theoretical,
                                   sites=sites, impact=impact, pdf=slope_pdf)
 
-        except Exception as e:
-            click.echo(f"Error occurred while processing {gene}: {e}")
-            continue
+        # except Exception as e:
+        #     click.echo(f"Error occurred while processing {gene}: {e}")
+        #     continue
 
     # save the curve table (raw points) for all genes
     if all_curve_records:
@@ -469,7 +477,10 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, resi
 @click.option("--depths-file", required=True, type=click.Path(exists=True),help="Path to the depths file")
 @click.option("--omega-mutability-file", required=True, type=click.Path(exists=True),help="Path to the omega mutability file")
 @click.option("--relative-mutability-file", required=True, type=click.Path(exists=True),help="Path to the relative mutability file")
-@click.option("--resolution", type=click.Choice(['genomic', 'residue', 'genomic,residue']), show_default=True, default='genomic,residue', help="either genomic or residue based sites")
+@click.option("--resolution", type=click.Choice(['genomic', 'residue', 'genomic,residue']), show_default=True,
+            #   default='genomic,residue',
+              default='residue',
+              help="either genomic or residue based sites")
 @click.option("--group-name", type=str, default="all_samples", show_default=True, help="Name of the group/sample to be used in the code")
 def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         omega_mutability_file, relative_mutability_file,
