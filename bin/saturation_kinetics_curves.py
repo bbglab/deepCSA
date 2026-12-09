@@ -278,7 +278,7 @@ def main_empirical(sample,
     all_curve_records = []
 
     for gene in genes_list:
-        # try:
+        try:
             click.echo(f"Plotting for {gene}:")
             plot_empirical_discovery(gene, mutations_dict, df_panel_dict, subsampling_rates, sites=sites,
                                      impact=impact, pdf=empirical_pdf)
@@ -422,9 +422,9 @@ def main_empirical(sample,
                                   slopes_empirical, slopes_theoretical,
                                   sites=sites, impact=impact, pdf=slope_pdf)
 
-        # except Exception as e:
-        #     click.echo(f"Error occurred while processing {gene}: {e}")
-        #     continue
+        except Exception as e:
+            click.echo(f"Error occurred while processing {gene}: {e}")
+            continue
 
     # save the curve table (raw points) for all genes
     if all_curve_records:
@@ -477,10 +477,7 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, resi
 @click.option("--depths-file", required=True, type=click.Path(exists=True),help="Path to the depths file")
 @click.option("--omega-mutability-file", required=True, type=click.Path(exists=True),help="Path to the omega mutability file")
 @click.option("--relative-mutability-file", required=True, type=click.Path(exists=True),help="Path to the relative mutability file")
-@click.option("--resolution", type=click.Choice(['genomic', 'residue', 'genomic,residue']), show_default=True,
-            #   default='genomic,residue',
-              default='residue',
-              help="either genomic or residue based sites")
+@click.option("--resolution", type=click.Choice(['genomic', 'residue', 'genomic,residue']), show_default=True, default='genomic,residue', help="either genomic or residue based sites")
 @click.option("--group-name", type=str, default="all_samples", show_default=True, help="Name of the group/sample to be used in the code")
 def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         omega_mutability_file, relative_mutability_file,
