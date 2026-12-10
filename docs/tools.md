@@ -218,6 +218,24 @@ We provide two different strategies for signature analysis.
 
 Additionally one could run SigProfilerExtractor on the data but this needs to be done externally.
 
+### Counting scheme of the mutational profile
+
+The 96-context profile that feeds the signature analyses can be built with two counting schemes,
+selected by `profile_expanded`:
+
+- `profile_expanded = false` (default) — **unique** counting: every mutation contributes `1` to
+  its trinucleotide context, so the profile is a distribution over *mutations*.
+- `profile_expanded = true` — **multiple** counting: every mutation is weighted by its
+  `ALT_DEPTH`, so the profile is a distribution over *mutated molecules*. `ALT_DEPTH` is capped
+  at its 99.5th percentile across the cohort first, so that a single very deep position cannot
+  dominate the profile.
+
+Use the expanded scheme when allele fractions differ systematically between the samples or
+groups you are comparing (for example when comparing samples sequenced at very different depths,
+or when you want the profile to reflect clonal composition rather than raw mutation counts). The
+option only changes the `mutational_profile/` outputs; signature assignment and the selection
+metrics are unaffected.
+
 ## Containers and reproducibility
 
 deepCSA defines container images directly in module files and `conf/modules.config`. For bbglab-maintained images (`bbglab/*`), Dockerfile recipes are tracked in the lab repository: https://github.com/bbglab/containers-recipes. External images (e.g., `ferriolcalvet/*`, `rblancomi/*`, `biocontainers/*`) should be mirrored locally if strict reproducibility is required.
