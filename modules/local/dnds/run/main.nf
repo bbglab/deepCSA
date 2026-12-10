@@ -12,7 +12,8 @@ process RUN_DNDS {
     output:
     tuple val(meta), path("*.cv.tsv*")          , emit: results_cv
     tuple val(meta), path("*.loc.tsv*")         , emit: results_local
-    tuple val(meta), path("*.globaldnds.tsv*")  , emit: results_global    
+    tuple val(meta), path("*.globaldnds.tsv*")  , emit: results_global
+    tuple val(meta), path("*dNdScv.muts.*.tsv") , emit: mutation_numbers
     path "versions.yml"                         , topic: versions
 
 
@@ -28,7 +29,7 @@ process RUN_DNDS {
                 --referencetranscripts ${ref_cds} \\
                 --genedepth ${depths} \\
                 ${args}
-    # --cores ${task.cpus}
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         dNdScv: 0.1.0
