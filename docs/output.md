@@ -413,13 +413,13 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 - `processing_files/flagged_positions/`
   - `<SAMPLE>.flagged-pos.bed` — positions where a mutation of that sample was discarded. These are the files used to build the mask matrix.
   - `all_samples.all-flagged-pos.bed` — positions flagged in any sample by any filter.
-  - `all_samples.cohort-wide-flagged-pos.bed` — positions flagged only by cohort-level filters (`cohort_n_rich`, `cohort_n_rich_uni`, `repetitive_variant`, `gnomAD_SNP`, `nanoseq_snp`, `nanoseq_noise`, `not_covered`, `not_in_exons`), which apply to all samples equally.
+  - `all_samples.cohort-wide-flagged-pos.bed` — positions flagged only by cohort-level filters (`cohort_n_rich`, `cohort_n_rich_uni`, `repetitive_variant`, `gnomAD_SNP`, `nanoseq_snp`, `nanoseq_noise`, `not_covered`, `not_in_exons`), which apply to all samples equally. These positions are masked from all samples.
 - `processing_files/createmaskmatrix/`
   - `flagged_positions.mask.tsv.gz` — position × sample mask matrix built from the per-sample BED files: `CHROM`, `POS` and one column per sample, with `1` = keep and `0` = mask. Only positions flagged in at least one sample are included.
 
 **Note 1:** The BED files have no header and four columns: `CHROM`, `START`, `END`, `FILTERS` (comma-separated filters that flagged the position). Like the rest of the pipeline, they use 1-based coordinates with `START` = `END`, so they are not standard BED files. Files are empty when nothing was flagged.
 
-**Note 2:** The mask is applied when annotating the depths: the depth of each sample is multiplied by its mask value. A flagged position gets depth 0 only in the samples where it was flagged; positions not in the matrix keep their depth.
+**Note 2:** The mask is applied when annotating the depths: the depth of each sample is multiplied by its mask value. A flagged position gets depth 0 only in the samples where it was flagged; except for cohort-level filters where all samples are flagged. Positions not in the matrix keep their depth.
 
 ### Examples
 
