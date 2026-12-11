@@ -20,7 +20,7 @@ The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes d
 - [Mutational signatures](#mutational-signatures)
 - [Plotting functionalities](#plotting-functionalities)
 - [QC outputs](#qc-outputs)
-- [Intermediate outputs](#intermediate-outputs)
+- [Mutation filtering outputs](#mutation-filtering-outputs)
 - [Additional outputs](#additional-outputs)
 
 ## Directory Structure
@@ -37,6 +37,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 ├── group_definition
 │   ├── genes                      # gene-group definitions (JSON)
 │   └── samples                    # sample-group definitions (JSON)
+├── germline                       # germline SNP summary, pathogenic candidates and ancestry
 ├── mutations
 │   ├── germline_somatic           # all calls labelled germline + somatic
 │   ├── clean_somatic              # somatic calls after filtering
@@ -103,8 +104,9 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   │   ├── omegagloballoc
 │   │   └── oncodrive3d
 │   │       └── chimerax
-│   ├── gene_subgenic_selection    # per-gene / per-domain selection and saturation tracks
+│   ├── gene_subgenic_selection    # per-gene / per-domain selection 
 │   ├── saturation_proportions     # proportion of mutated positions per gene/domain/exon
+│   ├── saturation_kinetics
 │   └── interindividual_variability
 ├── qc
 │   ├── trinucleotide_proportions
@@ -153,7 +155,7 @@ Computes per-position depth for every sample, defines the regions to analyse (on
 - `regions/annotations/` — panel annotation, DNA→protein mapping and domain tables.
 - `regions/consensuspanels/` — per-region and cohort-level definitions of the regions that we use for the analysis.
 
-When `plot_depths` is enabled, summaries are generated for additional region definitions. The `exons_cons` version is the main summary for clonal-selection analyses because it contains the consensus exonic regions used by most downstream steps. See [Computed metrics — Depth](metrics.md#1-depth) for the interpretation and comparison of the available region versions.
+When `extended_depths_summary` is enabled, summaries are generated for additional region definitions. The `exons_cons` version is the main summary for clonal-selection analyses because it contains the consensus exonic regions used by most downstream steps. See [Computed metrics — Depth](metrics.md#1-depth) for the interpretation and comparison of the available region versions.
 
 ![DepthsVariability](images/DepthsPerSampleGene.png)
 
@@ -167,6 +169,7 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 - `mutations/clean_germline_somatic/` — cleaned germline + somatic calls, if you also need the germline variants.
 - `mutations/germline_somatic/` — all calls with their germline/somatic label, before cleaning.
 - `plots/mutations_summary/` — PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type).
+- `germline` includes basic analysis done with the germline mutations of each sample
 
 <!-- Once we have it, we should add the filtering reports in this section -->
 
@@ -229,7 +232,10 @@ Assigns signatures with SigProfilerAssignment (optionally against custom signatu
 
 Plots basic statistics on the number and distribution of mutations in genes, and the selection results (omega, OncodriveFML, Oncodrive3D, gene/subgenic saturation, interindividual variability).
 
-Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only cohort-level plots are generated; when `false`, plots are also produced for each defined subgroup, not for individual samples.
+- Plot basic statistics on numbers and distribution of mutations in genes.
+- Plot selection results (omega, OncodriveFML, Oncodrive3D, gene/subgenic saturation, interindividual variability).
+
+Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only cohort-level plots are generated; when `false`, plots are also produced for each defined subgroup.
 
 ### Outputs
 
@@ -242,6 +248,8 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 - `plots/selection/oncodrive3d/chimerax/` — 3D visualisations of the Oncodrive3D clusters.
 - `plots/gene_subgenic_selection/` — per-gene and per-domain selection/saturation tracks (`<gene>.saturation_all.png`, `<gene>.domain_selection.png`, `<gene>.normal.stacked_horizontal.png`, `<gene>.selection_groups.png`, and the per-domain plots under `domains/`).
 - `plots/saturation_proportions/` — tables and plots of the proportion of mutable positions observed in each gene, domain or exon.
+- `plots/saturation_kinetics/`  — tables and plots of the progress to the current saturation state of each gene
+
 - `plots/interindividual_variability/` — regression plots per covariate.
 
 ### Examples
@@ -263,8 +271,8 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` always runs and produces depth-vs-metric scatter plots for raw and adjusted mutation densities and omega-globalloc.
 
 ### Outputs
-<!-- TODO this section is pending to be improved -->
-- `qc/trinucleotide_proportions/`
+
+- `qc/trinucleotide_proportions/` — trinucleotide composition of the panel and of each sample, used to check that the mutational opportunity of the cohort matches the reference panel.
 - `qc/mutational_profiles_comparison/` — similarity of mutational profiles across samples (clustermap).
 - `qc/mutdensityqc/` — density distributions per sample and per gene.
 - `qc/metrics_vs_depth/` — depth-vs-metric scatter plots for raw and adjusted mutation densities and omega-globalloc.
@@ -294,6 +302,44 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 ![MutationDensityVSdepth](images/MutDensityNdepth.png)
 
 ![VAFmutationQC](images/VAF_qc.png)
+
+## Mutation filtering outputs
+
+### Key role
+
+- Keep track of the positions where mutations were discarded by `filter_criteria` and `filter_criteria_somatic`.
+- Mask these positions in the depths of the affected samples, so that depths and mutations stay consistent in all downstream analyses.
+
+**Why this matters:** the flagged positions and the mask matrix are not just diagnostics. If you reuse the depths or the mutation tables outside the pipeline, you must apply the same mask, otherwise the mutation densities and the selection estimates will be computed over positions that the pipeline itself considers unreliable.
+
+### Outputs
+- `processing_files/flagged_positions/`
+  - `<SAMPLE>.flagged-pos.bed` — positions where a mutation of that sample was discarded. These are the files used to build the mask matrix.
+  - `all_samples.all-flagged-pos.bed` — positions flagged in any sample by any filter.
+  - `all_samples.cohort-wide-flagged-pos.bed` — positions flagged only by cohort-level filters (`cohort_n_rich`, `cohort_n_rich_uni`, `repetitive_variant`, `gnomAD_SNP`, `nanoseq_snp`, `nanoseq_noise`, `not_covered`, `not_in_exons`), which apply to all samples equally. These positions are masked from all samples.
+- `processing_files/createmaskmatrix/`
+  - `flagged_positions.mask.tsv.gz` — position × sample mask matrix built from the per-sample BED files: `CHROM`, `POS` and one column per sample, with `1` = keep and `0` = mask. Only positions flagged in at least one sample are included.
+
+**Note 1:** The BED files have no header and four columns: `CHROM`, `START`, `END`, `FILTERS` (comma-separated filters that flagged the position). Like the rest of the pipeline, they use 1-based coordinates with `START` = `END`, so they are not standard BED files. Files are empty when nothing was flagged.
+
+**Note 2:** The mask is applied when annotating the depths: the depth of each sample is multiplied by its mask value. A flagged position gets depth 0 only in the samples where it was flagged; except for cohort-level filters where all samples are flagged. Positions not in the matrix keep their depth.
+
+### Examples
+
+`<SAMPLE>.flagged-pos.bed`:
+
+```
+chr17	7675088	7675088	n_rich,NM20
+chr17	7676154	7676154	not_covered
+```
+
+`flagged_positions.mask.tsv.gz`:
+
+```
+CHROM	POS	sample1	sample2
+chr17	7675088	0	1
+chr17	7676154	1	0
+```
 
 ## Intermediate outputs
 

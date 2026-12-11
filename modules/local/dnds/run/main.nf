@@ -12,7 +12,8 @@ process RUN_DNDS {
     output:
     tuple val(meta), path("*.cv.tsv*")          , emit: results_cv
     tuple val(meta), path("*.loc.tsv*")         , emit: results_local
-    tuple val(meta), path("*.globaldnds.tsv*")  , emit: results_global    
+    tuple val(meta), path("*.globaldnds.tsv*")  , emit: results_global
+    tuple val(meta), path("*dNdScv.muts.*.tsv") , emit: mutation_numbers
     path "versions.yml"                         , topic: versions
 
 
@@ -21,14 +22,14 @@ process RUN_DNDS {
     def prefix = task.ext.prefix ?: ""
     prefix = "${meta.id}${prefix}"
     """
-    dNdS_run.R --inputfile ${mutations_table} \\
+    dNdScv_run.R --inputfile ${mutations_table} \\
                 --outputprefix ${prefix} \\
                 --samplename ${prefix} \\
                 --covariates ${covariates} \\
                 --referencetranscripts ${ref_cds} \\
                 --genedepth ${depths} \\
                 ${args}
-    # --cores ${task.cpus}
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         dNdScv: 0.1.0
@@ -42,6 +43,9 @@ process RUN_DNDS {
     touch ${prefix}.cv.tsv
     touch ${prefix}.loc.tsv
     touch ${prefix}.globaldnds.tsv
+    touch ${prefix}.dNdScv.muts.syncv.tsv
+    touch ${prefix}.dNdScv.muts.geneindels.tsv
+    touch ${prefix}.dNdScv.muts.genemuts.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

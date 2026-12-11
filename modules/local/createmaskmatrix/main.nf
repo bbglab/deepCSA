@@ -3,11 +3,11 @@ process CREATE_MASK_MATRIX {
 
     label 'cpu_low'
     label 'mem_low'
-
-    container "docker.io/bbglab/deepcsa-core:0.1.0"
+    label 'deepcsa_core'
 
     input:
     path(bed_files)  // List of sample-specific flagged position BED files
+    path(cohort_bed_file)  // Single BED file with cohort-wide flagged positions
 
     output:
     path("flagged_positions.mask.tsv.gz")          , emit: mask_matrix
@@ -17,6 +17,7 @@ process CREATE_MASK_MATRIX {
     def bed_args = bed_files.collect { "\"${it}\"" }.join(' --bed-files ')
     """
     create_mask_matrix.py \\
+        --cohort-bed-file ${cohort_bed_file} \\
         --bed-files ${bed_args}
 
     cat <<-END_VERSIONS > versions.yml

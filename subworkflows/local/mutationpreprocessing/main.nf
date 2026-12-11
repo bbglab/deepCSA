@@ -15,12 +15,14 @@ include { FILTER_BATCH                  as FILTERBATCH      }   from '../../../m
 include { WRITE_MAFS                    as WRITEMAF         }   from '../../../modules/local/writemaf/main'
 include { SUBSET_MAF                    as SOMATICMUTATIONS }   from '../../../modules/local/subsetmaf/main'
 include { SUBSET_MAF                    as CLEANMUTATIONS   }   from '../../../modules/local/subsetmaf/main'
+include { EFFECTIVE_ALT_DEPTH           as EFFECTIVEDEPTH   }   from '../../../modules/local/effectivedepth/main'
 include { BLACKLIST_MUTATIONS           as BLACKLISTMUTS    }   from '../../../modules/local/blacklistmuts/main'
 include { PLOT_MUTATIONS                as PLOTMAF          }   from '../../../modules/local/plot/mutations_summary/main'
 include { PLOT_MUTATIONS                as PLOTSOMATICMAF   }   from '../../../modules/local/plot/mutations_summary/main'
 include { PLOT_NEEDLES                  as PLOTNEEDLES      }   from '../../../modules/local/plot/needles/main'
 include { DOWNSAMPLE_MUTATIONS          as DOWNSAMPLEMUTS   }   from '../../../modules/local/downsample/mutations/main'
 include { COMPUTE_CONTAMINATION         as CONTAMINATION    }   from '../../../modules/local/contamination/main'
+include { GERMLINE_MUTATIONS            as GERMLINEMUTATIONS }  from '../../../modules/local/germlinemuts/main'
 
 
 workflow MUTATION_PREPROCESSING {
@@ -102,7 +104,7 @@ workflow MUTATION_PREPROCESSING {
     WRITEMAF(FILTERBATCH.out.cohort_maf, all_groups)
     
     // Create the mask matrix used to mask positions in the depths
-    CREATEMASKMATRIX(WRITEMAF.out.sample_flagged_beds)
+    CREATEMASKMATRIX(WRITEMAF.out.sample_flagged_beds, WRITEMAF.out.cohort_flagged_bed)
 
     // Here we flatten the output of the WRITEMAF module to have a channel where each item is a sample-maf pair
     WRITEMAF.out.mafs.flatten().map{ it -> [ [id : it.name.tokenize('.')[0]] , it]  }.set{ named_mafs }
@@ -126,6 +128,9 @@ workflow MUTATION_PREPROCESSING {
 
     // Clean mutations based on artifact filtering decisions
     CLEANMUTATIONS(all_clean_mutations)
+    channel.of([["id": "all_samples"]])
+    .join(CLEANMUTATIONS.out.mutations).first()
+    .set{clean_muts_all_samples}
 
     // Keep only somatic mutations
     SOMATICMUTATIONS(CLEANMUTATIONS.out.mutations)
@@ -137,6 +142,12 @@ workflow MUTATION_PREPROCESSING {
 
     channel.of([["id": "all_samples"]])
     .join(SOMATICMUTATIONS.out.mutations).first()
+    .set{somatic_muts_all_samples}
+
+    EFFECTIVEDEPTH( SOMATICMUTATIONS.out.mutations, somatic_muts_all_samples.map{ it -> it[1] }.first() )
+
+    channel.of([["id": "all_samples"]])
+    .join(EFFECTIVEDEPTH.out.mutations).first()
     .set{muts_all_samples}
 
     if ( params.contamination ) {
@@ -148,8 +159,8 @@ workflow MUTATION_PREPROCESSING {
     if ( params.plot_only_allsamples ) {
         muts_for_plotting = muts_all_samples
     } else {
-        // Filter SOMATICMUTATIONS.out.mutations by meta.id in group_keys
-        SOMATICMUTATIONS.out.mutations
+        // Filter EFFECTIVEDEPTH.out.mutations by meta.id in group_keys
+        EFFECTIVEDEPTH.out.mutations
         .map { mut -> tuple(mut[0].id, mut) }
         .join(groups)
         .map { it -> it[1] }
@@ -157,6 +168,8 @@ workflow MUTATION_PREPROCESSING {
     }
     PLOTNEEDLES(muts_for_plotting, sequence_information_df)
 
+
+    GERMLINEMUTATIONS(clean_muts_all_samples, muts_all_samples)
 
     // Compile a BED file with all the mutations that are discarded due to:
     // Other sample SNP
@@ -175,10 +188,11 @@ workflow MUTATION_PREPROCESSING {
     emit:
     mafs                    = named_mafs
     mask_matrix             = CREATEMASKMATRIX.out.mask_matrix
-    somatic_mafs            = SOMATICMUTATIONS.out.mutations
+    somatic_mafs            = EFFECTIVEDEPTH.out.mutations
     clean_mafs              = CLEANMUTATIONS.out.mutations
     mutations_all_samples   = muts_all_samples
     all_raw_vep_annotation  = SUMANNOTATION.out.tab_all
     bedfile_clean           = bedfile_updated
+    clean_maf_all_samples   = clean_muts_all_samples
 
 }

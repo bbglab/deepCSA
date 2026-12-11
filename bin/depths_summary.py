@@ -23,7 +23,7 @@ MAX_FIG_HEIGHT = 30              # cap on figure height (inches)
 def _section_allowed(ok, section, reason):
     """Return True if a plot section should be drawn; otherwise log why it is skipped."""
     if not ok:
-        print(f"[plot_depths] Skipping plot section '{section}': {reason}")
+        print(f"[extended_depths_summary] Skipping plot section '{section}': {reason}")
     return ok
 
 

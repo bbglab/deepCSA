@@ -1,25 +1,25 @@
-include { SITESFROMPOSITIONS                                                        } from '../../../modules/local/sitesfrompositions/main'
-include { VCF_ANNOTATE_ENSEMBLVEP       as VCFANNOTATEPANEL                         } from '../../../subworkflows/nf-core/vcf_annotate_ensemblvep_panel/main'
+include { SITESFROMPOSITIONS                                                                } from '../../../modules/local/sitesfrompositions/main'
+include { VCF_ANNOTATE_ENSEMBLVEP                   as VCFANNOTATEPANEL                     } from '../../../subworkflows/nf-core/vcf_annotate_ensemblvep_panel/main'
 
-include { POSTPROCESS_VEP_ANNOTATION    as POSTPROCESSVEPPANEL          } from '../../../modules/local/process_annotation/panel/main'
-include { SORT_MERGED_PANEL              as SORTPANELCOMPACT             } from '../../../modules/local/sortpanel/main'
-include { SORT_MERGED_PANEL              as SORTPANELRICH                } from '../../../modules/local/sortpanel/main'
+include { POSTPROCESS_VEP_ANNOTATION                as POSTPROCESSVEPPANEL                  } from '../../../modules/local/process_annotation/panel/main'
+include { SORT_MERGED_PANEL                         as SORTPANELCOMPACT                     } from '../../../modules/local/createpanels/sort/main'
+include { SORT_MERGED_PANEL                         as SORTPANELRICH                        } from '../../../modules/local/createpanels/sort/main'
 
-include { CUSTOM_ANNOTATION_PROCESSING  as CUSTOMPROCESSING                         } from '../../../modules/local/process_annotation/panelcustom/main'
-include { CUSTOM_ANNOTATION_PROCESSING  as CUSTOMPROCESSINGRICH                     } from '../../../modules/local/process_annotation/panelcustom/main'
+include { CUSTOM_ANNOTATION_PROCESSING              as CUSTOMPROCESSING                     } from '../../../modules/local/process_annotation/panelcustom/main'
+include { CUSTOM_ANNOTATION_PROCESSING              as CUSTOMPROCESSINGRICH                 } from '../../../modules/local/process_annotation/panelcustom/main'
 
-include { DOMAIN_ANNOTATION             as DOMAINANNOTATION                         } from '../../../modules/local/process_annotation/domain/main'
+include { DOMAIN_ANNOTATION                         as DOMAINANNOTATION                     } from '../../../modules/local/process_annotation/domain/main'
 
-include { CREATECAPTUREDPANELS                                                      } from '../../../modules/local/createpanels/captured/main'
+include { CREATECAPTUREDPANELS                                                              } from '../../../modules/local/createpanels/captured/main'
 
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSALL                        } from '../../../modules/local/createpanels/consensus/main'
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSPROTAFFECT                 } from '../../../modules/local/createpanels/consensus/main'
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSNONPROTAFFECT              } from '../../../modules/local/createpanels/consensus/main'
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSEXONS                      } from '../../../modules/local/createpanels/consensus/main'
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSINTRONS                    } from '../../../modules/local/createpanels/consensus/main'
-include { CREATECONSENSUSPANELS as  CREATECONSENSUSPANELSSYNONYMOUS                 } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSALL            } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSPROTAFFECT     } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSNONPROTAFFECT  } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSEXONS          } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSINTRONS        } from '../../../modules/local/createpanels/consensus/main'
+include { CREATECONSENSUSPANELS                     as  CREATECONSENSUSPANELSSYNONYMOUS     } from '../../../modules/local/createpanels/consensus/main'
 
-include { COMPARE_TRINUCLEOTIDE_PROPORTIONS_PANELS as  COMPAREPANELPROPORTIONS      } from '../../../modules/local/createpanels/compare/main'
+include { COMPARE_TRINUCLEOTIDE_PROPORTIONS_PANELS  as  COMPAREPANELPROPORTIONS             } from '../../../modules/local/createpanels/compare/main'
 
 def restructurePanel(panel) {
         // return panel.map{ it -> [[id: it[0].name.tokenize('.')[0..1].join('.')], it[1]] }
@@ -34,8 +34,6 @@ workflow CREATE_PANELS {
     wgs_trinucleotides
 
     main:
-
-
 
     // Create all possible sites and mutations per site of the captured panel
     SITESFROMPOSITIONS(depths)

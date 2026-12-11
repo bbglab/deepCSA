@@ -1,6 +1,14 @@
 #!/usr/bin/env python
 
 
+####
+## TODO this file contains the functions for both, creating the mutational matrix
+# and then computing the mutational profile.
+#
+# We could try to fix this or at least be consistent also with the trinucleotide counts
+####
+
+
 import sys
 import click
 import pandas as pd
@@ -35,7 +43,7 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
     """
 
     if method not in ['unique', 'multiple']:
-        print('a')
+        print('Invalid method provided')
         exit(1)
 
     # Load your MAF DataFrame (raw_annotated_maf)
@@ -45,7 +53,6 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
     empty_matrix = pd.DataFrame(index = contexts_formatted)
 
     if method == 'unique':
-        # make sure to count each mutation only once (avoid annotation issues)
         annotated_minimal_maf = annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]].drop_duplicates().reset_index(drop = True)
         annotated_minimal_maf.columns = ["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]
 
@@ -54,18 +61,11 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
         counts_x_sample_context_long.columns = ["SAMPLE_ID", "CONTEXT_MUT", "COUNT"]
 
     elif method == 'multiple':
-        # make sure to count each mutation only once (avoid annotation issues)
-        annotated_minimal_maf = annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID", "ALT_DEPTH"]].drop_duplicates().reset_index(drop = True)
-        annotated_minimal_maf.columns = ["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID", "ALT_DEPTH"]
-
-        # cut ALT_DEPTH to the 99.5th percentile to avoid outliers
-        alt_depth_995th_percentile = annotated_minimal_maf["ALT_DEPTH"].quantile(0.995)
-        print(f"99.5th percentile of ALT_DEPTH: {alt_depth_995th_percentile}.\nAny mutations with a count higher than this will be set to this value")
-        print(annotated_minimal_maf.loc[annotated_minimal_maf["ALT_DEPTH"] > alt_depth_995th_percentile, "ALT_DEPTH"].value_counts())
-        annotated_minimal_maf.loc[annotated_minimal_maf["ALT_DEPTH"] > alt_depth_995th_percentile, "ALT_DEPTH"] = alt_depth_995th_percentile
+        annotated_minimal_maf = annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID", "EFFECTIVE_ALT_DEPTH"]].drop_duplicates().reset_index(drop = True)
+        annotated_minimal_maf.columns = ["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID", "EFFECTIVE_ALT_DEPTH"]
 
         # count the mutations per sample and per context
-        counts_x_sample_context_long = annotated_minimal_maf.groupby(by = ["SAMPLE_ID", "CONTEXT_MUT"])["ALT_DEPTH"].sum().reset_index()
+        counts_x_sample_context_long = annotated_minimal_maf.groupby(by = ["SAMPLE_ID", "CONTEXT_MUT"])["EFFECTIVE_ALT_DEPTH"].sum().reset_index()
         counts_x_sample_context_long.columns = ["SAMPLE_ID", "CONTEXT_MUT", "COUNT"]
 
     # here we group the counts of all the samples
@@ -385,4 +385,3 @@ def main(mode, sample_name, mut_file, out_matrix, method, pseud, sigprofiler, pe
 
 if __name__ == '__main__':
     main()
-
