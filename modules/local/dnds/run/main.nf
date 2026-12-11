@@ -43,6 +43,7 @@ process RUN_DNDS {
     touch ${prefix}.cv.tsv
     touch ${prefix}.loc.tsv
     touch ${prefix}.globaldnds.tsv
+    touch ${prefix}.dNdScv.muts.syn.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

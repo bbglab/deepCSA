@@ -381,7 +381,7 @@
                     "type": "boolean",
                     "description": "Use the effective ALT depth (cohort-capped ALT_DEPTH) as the mutation count for omega_multi.",
                     "fa_icon": "fas fa-book",
-                    "help_text": "When true (default), omega_multi weights each mutation by EFFECTIVE_ALT_DEPTH, i.e. ALT_DEPTH capped at the cohort-wide percentile computed by the EFFECTIVE_ALT_DEPTH process. When false, the former behaviour is restored and the raw ALT_DEPTH column is used instead. Only applies when omega_multi is enabled."
+                    "help_text": "When true, omega_multi weights each mutation by EFFECTIVE_ALT_DEPTH, i.e. ALT_DEPTH capped at the cohort-wide percentile computed by the EFFECTIVE_ALT_DEPTH process. When false (default), the former behaviour is restored and the raw ALT_DEPTH column is used instead. Only applies when omega_multi is enabled."
                 },
                 "omega_globalloc": {
                     "type": "boolean",

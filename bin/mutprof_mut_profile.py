@@ -43,7 +43,7 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
     """
 
     if method not in ['unique', 'multiple']:
-        print('a')
+        print('Invalid method provided')
         exit(1)
 
     # Load your MAF DataFrame (raw_annotated_maf)

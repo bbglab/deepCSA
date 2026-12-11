@@ -390,7 +390,7 @@ def plot_ancestry_heatmap(ancestry_profiles, pdf):
 )
 @click.option(
     "--output_prefix",
-    default="",
+    default="samples",
     show_default=True,
     help="Prefix for the output files.",
 )

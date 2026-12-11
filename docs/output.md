@@ -154,7 +154,7 @@ Computes per-position depth for every sample, defines the regions to analyse (on
 - `regions/annotations/` — panel annotation, DNA→protein mapping and domain tables.
 - `regions/consensuspanels/` — per-region and cohort-level definitions of the regions that we use for the analysis.
 
-When `plot_depths` is enabled, summaries are generated for additional region definitions. The `exons_cons` version is the main summary for clonal-selection analyses because it contains the consensus exonic regions used by most downstream steps. See [Computed metrics — Depth](metrics.md#1-depth) for the interpretation and comparison of the available region versions.
+When `extended_depths_summary` is enabled, summaries are generated for additional region definitions. The `exons_cons` version is the main summary for clonal-selection analyses because it contains the consensus exonic regions used by most downstream steps. See [Computed metrics — Depth](metrics.md#1-depth) for the interpretation and comparison of the available region versions.
 
 ![DepthsVariability](images/DepthsPerSampleGene.png)
 

@@ -341,7 +341,9 @@ def main_empirical(sample,
                    omega_syn_rates, mutability_all,
                    subsampling_rates,
                    sites='genomic', impact = "protein_affecting", logscale=False, genes_list = None,
-                   empirical_pdf=None, combined_pdf=None, slope_pdf=None):
+                   empirical_pdf=None, combined_pdf=None, slope_pdf=None,
+                   output_folder = '.'
+                   ):
 
 
     if genes_list is None:
@@ -527,20 +529,21 @@ def main_empirical(sample,
     if all_curve_records:
         df_curves = pd.DataFrame(all_curve_records)
         curve_table_file = f"{sample}_curves_{sites}.{impact}.tsv"
-        df_curves.to_csv(curve_table_file, sep="\t", index=False)
+        df_curves.to_csv(f"{output_folder}/{curve_table_file}", sep="\t", index=False)
         LOG.info("Curve table saved to %s (%d rows)", curve_table_file, df_curves.shape[0])
 
     # save the slope table for all genes
     if all_slope_records:
         df_slopes = pd.DataFrame(all_slope_records)
         slope_table_file = f"{sample}_slopes_{sites}.{impact}.tsv"
-        df_slopes.to_csv(slope_table_file, sep="\t", index=False)
+        df_slopes.to_csv(f"{output_folder}/{slope_table_file}", sep="\t", index=False)
         LOG.info("Slope table saved to %s (%d rows)", slope_table_file, df_slopes.shape[0])
         return df_slopes
 
     return None
 
-def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regions, groupby_keys):
+def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regions, groupby_keys,
+                           output_folder = '.'):
     """Compute mutation rates for a given set of mutations."""
 
     mutations_lite = mutations.groupby(
@@ -565,7 +568,7 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regi
     out_file = f"{name}_mutations_{regions}_rates.{impact}.tsv"
 
     LOG.info("Saving mutation rates to %s", out_file)
-    mutations_lite.to_csv(out_file, sep="\t", index=False)
+    mutations_lite.to_csv(f"{output_folder}/{out_file}", sep="\t", index=False)
 
     return mutations_lite
 
@@ -632,11 +635,11 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         LOG.debug("Impact '%s': %d mutations matched to panel sites", impact, mutations_lite.shape[0])
 
         if 'genomic' in resolution:
-            mutations_genomic = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='genomic', groupby_keys=['GENE', 'POS'])
+            mutations_genomic = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='genomic', groupby_keys=['GENE', 'POS'], output_folder=curves_folder )
         if 'aminoacid_change' in resolution:
-            mutations_aminoacid_change = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='aminoacid_change', groupby_keys=['GENE', 'AACHANGE'])
+            mutations_aminoacid_change = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='aminoacid_change', groupby_keys=['GENE', 'AACHANGE'], output_folder=curves_folder)
         if 'residue' in resolution:
-            mutations_residue = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='residue', groupby_keys=['GENE', 'RESIDUE'])
+            mutations_residue = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='residue', groupby_keys=['GENE', 'RESIDUE'], output_folder=curves_folder)
         LOG.info("Mutation rates computed")
 
         # load mutations
@@ -671,6 +674,7 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
                             empirical_pdf=empirical_pdf,
                             combined_pdf=combined_pdf,
                             slope_pdf=slope_pdf,
+                            output_folder = curves_folder
                             )
     # no per-gene files are written anymore; PDFs are closed by their context managers
 

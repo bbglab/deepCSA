@@ -35,7 +35,7 @@ nextflow_pipeline {
     
     Input: MAF file and depth table for all samples.
     Parameters: 
-        - plot_depths = true (enables depth plotting)
+        - extended_depths_summary = true (enables depth plotting)
         - profileall  = true (enables mutational profile generation)
         - signatures = false (disables signature analysis, should not affect other outputs)
     
@@ -131,7 +131,7 @@ nextflow_pipeline {
     Parameters: 
         - omega = true (enables omega analysis)
         - omega_plot = true (enables omega plot generation)
-        - plot_depths = true (enables depth plotting, should work with omega enabled)
+        - extended_depths_summary = true (enables depth plotting, should work with omega enabled)
         - profileall = true (enables mutational profile generation, should work with omega enabled)
 
     Expected Behavior:
@@ -414,7 +414,7 @@ nextflow_pipeline {
     //         params {
     //             outdir = "output"
     //             input = "test_data/samplesheet.csv"
-    //             plot_depths = true
+    //             extended_depths_summary = true
     //             signatures  = true
     //             profileall  = true
     //         }
