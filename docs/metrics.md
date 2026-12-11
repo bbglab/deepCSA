@@ -678,24 +678,13 @@ Evaluates the global-loc omega model itself: for each sample and each gene it co
 
 ## 10. Natural saturation mutagenesis
 
-**What is computed.** The fraction of the theoretically mutable space of a gene, domain or exon that has been observed mutated in the cohort. This is not a selection test; it indicates how close or far the cohort is from saturating the possible mutations.
+**What is computed.** The fraction of the theoretically mutable space of a gene, domain or exon that has been observed mutated in the cohort. This is not a selection test; it indicates how close or far the cohort is from saturating the possible mutations. In this same direction, we provide saturation kinetics curves that show how this proportion of mutated residues is reached progressively as the sequencing depth increases.
 
 **Where to find it.**
 
 - `plots/saturation_proportions/` — tables and PDFs with one row per gene / domain / exon and the columns `GENE_NAME`, `SEGMENT_NAME`, `SEGMENT_TYPE`, `IMPACT`, `TOTAL`, `MUTATED`, `PROPORTION_MUTATED`. The by-frequency variants add `FREQ_BIN`, `MUTATED_IN_FREQ` and `PROPORTION_MUTATED_IN_FREQ`, stratifying by how many samples carry the mutation (`1`, `2`, `3+`).
 - `plots/gene_subgenic_selection/` — per-gene saturation tracks (`<gene>.saturation_all.png`, `<gene>.domain_selection.png`, `<gene>.normal.stacked_horizontal.png`, `<gene>.selection_groups.png`) and the per-domain plots under `domains/`.
 - `plots/saturation_kinetics_curves`
-
-**How to interpret it.**
-
-- `PROPORTION_MUTATED` is `MUTATED / TOTAL`: the fraction of positions in the segment that carry at least one mutation in the cohort.
-- The frequency-stratified variants separate **recurrent** mutations (seen in `2` or `3+` samples) from mutations seen in only one sample. A segment whose `PROPORTION_MUTATED_IN_FREQ` for `3+` is near zero has no recurrent mutations.
-- These frequencies are reported at the level of genomic mutation (3 possible mutations per genomic position), protein position (9 possible mutations for a given residue) or amino acid change (variable number of possible mutations per position, but equivalent functional consequences between them). The most relevant measurement is amino acid change.
-- The per-gene tracks in `plots/gene_subgenic_selection/` overlay mutation count, 3D clustering, site/exon selection, exon saturation, exon and residue depth, solvent accessibility, stability change, secondary structure, domain boundaries and domain selection, so you can see at a glance where in the gene is the selection signal coming from.
-
-### Saturation kinetics curves
-
-The `COMPUTE_SATURATION_KINETICS` step quantifies how the fraction of uniquely mutated sites in a gene approaches saturation as sequencing depth increases, and whether the observed approach is faster or slower than expected under neutrality. It requires both `--omega` and one of the mutability-driven analyses (`--oncodrivefml`, `--oncodriveclustl` or `--oncodrive3d`), since it consumes the omega preprocessing mutability table and the relative mutability per site.
 
 For each group and each (resolution, impact) combination — genomic/residue × protein_affecting/nonsense/truncating/missense/synonymous — it produces:
 
@@ -704,6 +693,14 @@ For each group and each (resolution, impact) combination — genomic/residue × 
 - `{group}.curves/{sites}_{impact}_slopes.pdf` — per-gene comparison of the rate of change (Δ proportion / Δ log10 depth) of the empirical curve against the theoretical neutral curve, computed over identical depth intervals (the theoretical curve is interpolated at the empirical depths in log-space).
 - `{group}_mutations_{sites}_rates.{impact}.tsv` — per-gene/per-site unique-mutation probabilities at each subsampling depth.
 - `{group}_slopes_{sites}.{impact}.tsv` — per-gene interval slopes (`SLOPE_EMPIRICAL`, `SLOPE_THEORETICAL`, `SLOPE_RATIO`) with the depth bounds of each interval and the proportion of positions covered at its midpoint (`PROPORTION_COVERED`), intended for cross-run comparison.
+
+**How to interpret it.**
+
+- `PROPORTION_MUTATED` is `MUTATED / TOTAL`: the fraction of positions in the segment that carry at least one mutation in the cohort.
+- The frequency-stratified variants separate **recurrent** mutations (seen in `2` or `3+` samples) from mutations seen in only one sample. A segment whose `PROPORTION_MUTATED_IN_FREQ` for `3+` is near zero has no recurrent mutations.
+- These frequencies are reported at the level of genomic mutation (3 possible mutations per genomic position), protein position (9 possible mutations for a given residue) or amino acid change (variable number of possible mutations per position, but equivalent functional consequences between them). The most relevant measurement is amino acid change.
+- The per-gene tracks in `plots/gene_subgenic_selection/` overlay mutation count, 3D clustering, site/exon selection, exon saturation, exon and residue depth, solvent accessibility, stability change, secondary structure, domain boundaries and domain selection, so you can see at a glance where in the gene is the selection signal coming from.
+- The `plots/saturation_kinetics_curves` output quantifies how the fraction of uniquely mutated sites in a gene approaches saturation as sequencing depth increases, and whether the observed approach is faster or slower than expected under neutrality. It requires both `--omega` and one of the mutability-driven analyses (`--oncodrivefml`, `--oncodriveclustl` or `--oncodrive3d`), since it consumes the omega preprocessing mutability table and the relative mutability per site.
 
 ## Interpretation guide: where to start
 

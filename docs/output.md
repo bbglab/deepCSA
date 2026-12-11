@@ -130,11 +130,10 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   ├── mutations_matrix
 │   │   └── per_sample             # SBS matrices for signature analysis
 │   ├── relativemutability
-│   ├── flagged_positions
-│   └── multiqc
-├── regressions
-├── pipeline_info
-└── multiqc
+│   ├── flagged_positions          # per-sample flagged BEDs + mask matrix
+│   └── multiqc                    # MultiQC report and data
+├── regressions                    # one subdirectory per regression analysis
+└── pipeline_info                  # versions, execution reports, traces
 ```
 
 ## Input and configuration
@@ -165,10 +164,12 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 
 ### Outputs
 
-- `mutations/germline_somatic/`
-- `mutations/clean_somatic/`
-- `mutations/clean_germline_somatic/`
-- `processing_files/sumannotation/`, `processing_files/flagged_positions/`
+- `mutations/clean_somatic/` — somatic calls after filtering. **This is the main mutation table used by every downstream analysis.**
+- `mutations/clean_germline_somatic/` — cleaned germline + somatic calls, if you also need the germline variants.
+- `mutations/germline_somatic/` — all calls with their germline/somatic label, before cleaning.
+- `plots/mutations_summary/` — PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type).
+
+<!-- Once we have it, we should add the filtering reports in this section -->
 
 ## Basic analysis
 
@@ -236,14 +237,18 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 
 ### Outputs
 
-- `plots/mutations_summary/`
-- `plots/needle_plots/`
-- `plots/selection_summary/`
-- `plots/selection/{omega,omegagloballoc,oncodrive3d}/`
-- `plots/gene_subgenic_selection/`
-- `plots/saturation_proportions/`
-- `plots/saturation_kinetics/`
-- `plots/interindividual_variability/`
+- `plots/mutations_summary/` — per-sample/per-gene mutation counts, filter statistics and mutated-read distributions.
+- `plots/needle_plots/` — per-sample, per-gene VAF-vs-depth needle plots.
+- `plots/selection_summary/` — summary of the selection results across genes and groups.
+- `plots/selection/omega/` — omega plots.
+- `plots/selection/omegagloballoc/` — global-loc omega plots.
+- `plots/selection/oncodrive3d/plot/`
+- `plots/selection/oncodrive3d/chimerax/` — 3D visualisations of the Oncodrive3D clusters.
+- `plots/gene_subgenic_selection/` — per-gene and per-domain selection/saturation tracks (`<gene>.saturation_all.png`, `<gene>.domain_selection.png`, `<gene>.normal.stacked_horizontal.png`, `<gene>.selection_groups.png`, and the per-domain plots under `domains/`).
+- `plots/saturation_proportions/` — tables and plots of the proportion of mutable positions observed in each gene, domain or exon.
+- `plots/saturation_kinetics/`  — tables and plots of the progress to the current saturation state of each gene
+
+- `plots/interindividual_variability/` — regression plots per covariate.
 
 ### Examples
 
@@ -335,15 +340,30 @@ chr17	7675088	0	1
 chr17	7676154	1	0
 ```
 
+## Intermediate outputs
+
+Concatenates the WGS-renormalised matrices used for signature analysis, computes relative mutabilities from depths and the mutational profile, and selects the synonymous mutation rate used downstream.
+
+### Outputs
+
+- `processing_files/mutations_matrix/` — cohort-level concatenated matrix.
+- `processing_files/relativemutability/` — relative mutability per trinucleotide context.
+- `processing_files/synmutdensity/` — synonymous mutation density used downstream.
+- `processing_files/synmutreadsdensity/` — synonymous mutated-read density.
+
 ## Additional outputs
 
 Definitions of sample/gene groups, expanded regions, regression configurations, and pipeline-level reports.
 
 ### Outputs
 
-- `group_definition/{samples,genes}/`
-- `regions/expandedregions/`
-- `regressions/`
-- `multiqc/`
-- `pipeline_info/`
-- `processing_files/input_vcfs/` (when `--input_maf` is used)
+- `group_definition/samples/` — sample-group definitions (JSON).
+- `group_definition/genes/` — gene-group definitions (JSON).
+- `regions/expandedregions/` — subgenic / domain / exon expansions.
+- `regressions/<analysis>/regressions/` — model tables and plots, one directory per analysis (e.g. `regressions/mutdensity/regressions/`, `regressions/omega/regressions/`).
+- `regressions/<analysis>/config/` — the configuration used for each regression run.
+- `regressions/<analysis>/input/` — the input tables for each regression run.
+- `regressions/<analysis>/plot/` — the regression plots.
+- `processing_files/multiqc/` — MultiQC report and data.
+- `processing_files/input_vcfs/` — per-sample VCFs (when `--input_maf` is used).
+- `pipeline_info/` — versions, execution reports and traces.
