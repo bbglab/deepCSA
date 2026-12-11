@@ -474,6 +474,12 @@
                     "default": true,
                     "help_text": "Do you want to generate summary plots only for the entire cohort (true) or also include the specific subgroups created (false)?"
                 },
+                "plot_saturation_analysis": {
+                    "type": "boolean",
+                    "description": "Generate saturation proportion and saturation kinetics plots and tables.",
+                    "fa_icon": "fas fa-book",
+                    "default": false
+                },
                 "regressions": {
                     "type": "boolean",
                     "description": "Do you want to run regression analysis?",

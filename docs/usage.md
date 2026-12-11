@@ -12,6 +12,7 @@
 - [Proposed run modes](#proposed-run-modes)
   - [Initial run. Data exploration](#initial-run-data-exploration)
   - [Clonal structure definition](#clonal-structure-definition-complete-run-with-a-focus-on-positive-selection-at-the-cohort-level)
+  - [Saturation analysis: proportions and kinetics](#saturation-analysis-proportions-and-kinetics)
   - [Mutational processes in alternative genomic regions](#mutational-processes-in-alternative-genomic-regions-partial-run-with-a-focus-on-mutational-processessignatures)
   - [Interindividual variability and sample comparison](#interindividual-variability-and-sample-comparison-complete-run-with-downstream-steps-for-computation-of-linear-regressions-to-compare-different-samplesgroups-based-on-clinical-variables-or-sample-metadata)
 - [Definition of structural parameters](#definition-of-structural-parameters)
@@ -165,6 +166,29 @@ params {
     signatures                  = true
 }
 ```
+
+### Saturation analysis: proportions and kinetics
+
+Saturation analysis helps assess how completely the captured panel has been observed to mutate. The
+proportion plots summarize the fraction of panel positions with observed mutations across genes,
+exons, or other panel regions. The kinetics plots show how the proportion of mutated nucleotides or
+residues changes with sequencing depth, including the rate at which additional depth yields new
+observations. The analysis also produces tables alongside the plots.
+
+Both analyses are controlled together by `plot_saturation_analysis`, which defaults to `false`.
+Enable it in addition to the usual pipeline settings:
+
+```console
+params {
+  plot_saturation_analysis = true
+}
+```
+
+Saturation kinetics needs omega and relative mutability inputs. Enable `omega = true` and at least
+one of `oncodrivefml`, `oncodriveclustl`, or `oncodrive3d` in the same run to provide them. As with
+other summary plots, `plot_only_allsamples` controls whether outputs are limited to the whole cohort
+or also generated for the defined sample groups. With the default `false`, neither saturation
+analysis is run.
 
 ### Mutational processes in alternative genomic regions. Partial run with a focus on mutational processes/signatures
 

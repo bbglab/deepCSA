@@ -4,9 +4,8 @@
 
 include { PLOT_SELECTION_METRICS            as PLOTSELECTION                    } from '../../../modules/local/plot/selection_metrics/main'
 include { PLOT_SATURATION                   as PLOTSATURATION                   } from '../../../modules/local/plot/saturation/gene_distribution/main'
-include { PLOT_SATURATION_PROPORTIONS       as PLOTSATURATIONPROPORTIONS        } from '../../../modules/local/plot/saturation/proportions/main'
 include { PLOT_INTERINDIVIDUAL_VARIABILITY  as PLOTINTERINDIVIDUALVARIABILITY   } from '../../../modules/local/plot/interindividual_variability/main'
-include { COMPUTE_SATURATION_KINETICS       as SATURATIONKINETICS               } from '../../../modules/local/saturation_kinetics/compute/main'
+include { SATURATION_ANALYSIS                as SATURATIONANALYSIS               } from '../saturationanalysis/main'
 
 
 workflow PLOTTING_SUMMARY {
@@ -77,18 +76,17 @@ workflow PLOTTING_SUMMARY {
 
     PLOTSATURATION(groups_results_sites, all_samples_depth, panel, seqinfo_df, pdb_tool_df, domain_df, exons_depths_df)
 
-
-    PLOTSATURATIONPROPORTIONS(groups_mutations, panel, full_panel_rich, expanded_panel)
-
-
-    // plot saturation kinetics curves
-    groups_mutations
-    .join(depths_indv)
-    .join(omega_mutabilities)
-    .join(relative_mutability)
-    .set{ groups_mutations_depths_n_mutability }
-    SATURATIONKINETICS(groups_mutations_depths_n_mutability, full_panel_rich, expanded_panel)
-
+    if (params.plot_saturation_analysis) {
+        SATURATIONANALYSIS(
+            groups_mutations,
+            panel,
+            full_panel_rich,
+            expanded_panel,
+            depths_indv,
+            omega_mutabilities,
+            relative_mutability
+        )
+    }
 
     PLOTINTERINDIVIDUALVARIABILITY(samples, all_groups, panel,  all_mutdensities, all_mutdensities_adjusted)
     // heatmaps:
@@ -104,7 +102,5 @@ workflow PLOTTING_SUMMARY {
     emit:
     selection_plots     = PLOTSELECTION.out.plots
     saturation_plots    = PLOTSATURATION.out.plots
-    saturation_proportion_plots  = PLOTSATURATIONPROPORTIONS.out.plots
-    saturation_proportion_tables = PLOTSATURATIONPROPORTIONS.out.saturation_tables
 
 }
