@@ -37,6 +37,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 ├── group_definition
 │   ├── genes                      # gene-group definitions (JSON)
 │   └── samples                    # sample-group definitions (JSON)
+├── germline                       # germline SNP summary, pathogenic candidates and ancestry
 ├── mutations
 │   ├── germline_somatic           # all calls labelled germline + somatic
 │   ├── clean_somatic              # somatic calls after filtering
@@ -168,6 +169,7 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 - `mutations/clean_germline_somatic/` — cleaned germline + somatic calls, if you also need the germline variants.
 - `mutations/germline_somatic/` — all calls with their germline/somatic label, before cleaning.
 - `plots/mutations_summary/` — PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type).
+- `germline` includes basic analysis done with the germline mutations of each sample
 
 <!-- Once we have it, we should add the filtering reports in this section -->
 
@@ -269,8 +271,8 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` always runs and produces depth-vs-metric scatter plots for raw and adjusted mutation densities and omega-globalloc.
 
 ### Outputs
-<!-- TODO this section is pending to be improved -->
-- `qc/trinucleotide_proportions/`
+
+- `qc/trinucleotide_proportions/` — trinucleotide composition of the panel and of each sample, used to check that the mutational opportunity of the cohort matches the reference panel.
 - `qc/mutational_profiles_comparison/` — similarity of mutational profiles across samples (clustermap).
 - `qc/mutdensityqc/` — density distributions per sample and per gene.
 - `qc/metrics_vs_depth/` — depth-vs-metric scatter plots for raw and adjusted mutation densities and omega-globalloc.
@@ -308,10 +310,9 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 - Keep track of the positions where mutations were discarded by `filter_criteria` and `filter_criteria_somatic`.
 - Mask these positions in the depths of the affected samples, so that depths and mutations stay consistent in all downstream analyses.
 
-<!-- TODO explain properly the createmaskmatrix output and the flagged positions one, because these two might need to be taken into account later-->
+**Why this matters:** the flagged positions and the mask matrix are not just diagnostics. If you reuse the depths or the mutation tables outside the pipeline, you must apply the same mask, otherwise the mutation densities and the selection estimates will be computed over positions that the pipeline itself considers unreliable.
 
 ### Outputs
-
 - `processing_files/flagged_positions/`
   - `<SAMPLE>.flagged-pos.bed` — positions where a mutation of that sample was discarded. These are the files used to build the mask matrix.
   - `all_samples.all-flagged-pos.bed` — positions flagged in any sample by any filter.

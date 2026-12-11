@@ -147,6 +147,16 @@ before any depth-dependent metric is computed.
   calling. If no position is flagged anywhere, the matrix is written with only the `CHROM`
   and `POS` columns and no masking is applied.
 
+### 3.2. Germline outputs
+
+The `GERMLINE_MUTATIONS` step subtracts the somatic calls from the clean calls to obtain the germline variants of each sample, assigns them to VAF-based genotype bins and summarises them. Outputs are published to `germline/`:
+
+- `germline/{sample}.germline.mutations.tsv` — germline mutations with their genotype bin and pathogenic flag.
+- `germline/{sample}.pathogenic_snps.tsv` — candidate pathogenic germline SNPs with their annotation. A SNP is a candidate when it is protein-affecting, rare in gnomAD (all available `gnomADg_AF` / `gnomADe_AF` columns below `gnomad_af_threshold`, default `1e-3`) and has a VAF above `0.25`.
+- `germline/{sample}.pathogenic_snps_summary.tsv` — number of candidate pathogenic germline SNPs per sample.
+- `germline/{sample}.ancestry_inference.tsv` — mean gnomAD population AF profile per sample and the most likely ethnic group.
+- `germline/{sample}.germline_snps_summary.pdf` — VAF bins, pathogenic SNPs per sample, ancestry heatmap, PCA elbow and PC1 vs PC2 scatter.
+
 ## 4. Mutation burden: mutation density
 
 **What is computed.** The number of mutations per megabase of sequenced DNA, per sample, per gene, and per type of mutation (all types, SNVs, indels) and per consequence-type (all, protein-affecting, non-protein-affecting, synonymous). Two flavours are produced:

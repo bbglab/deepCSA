@@ -4,6 +4,7 @@
 
 
 import sys
+import logging
 import pandas as pd
 import numpy as np
 import matplotlib as mpl
@@ -13,6 +14,14 @@ import click
 import os
 
 from utils_plot import metrics_colors_dictionary, plots_general_config
+
+
+LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s - %(message)s"
+LOG_DATEFMT = "%m/%d/%Y %I:%M:%S %p"
+
+logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt=LOG_DATEFMT)
+LOG = logging.getLogger("plot_gene_saturation_percentage")
+logging.getLogger("matplotlib").setLevel(logging.WARNING)
 
 
 mpl.rcParams.update({
@@ -445,10 +454,28 @@ def plot_exons_by_freq(df, genes=None, mode=None):
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
+# Maximum number of genes for which the per-domain and per-exon plots are drawn.
+# The per-gene plots always cover every gene; this cap only limits the
+# domain/exon breakdowns, which would otherwise produce unreadable PDFs.
+MAX_GENES_FOR_SEGMENT_PLOTS = 200
+
+
+def _genes_for_segment_plots(df):
+    """Return the gene list used for the domain/exon plots, logging any truncation."""
+    all_genes = df["GENE_NAME"].unique()
+    if len(all_genes) > MAX_GENES_FOR_SEGMENT_PLOTS:
+        LOG.warning(
+            "%d genes found; the domain/exon plots are limited to the first %d "
+            "(per-gene plots still cover all %d genes).",
+            len(all_genes), MAX_GENES_FOR_SEGMENT_PLOTS, len(all_genes),
+        )
+    return all_genes[:MAX_GENES_FOR_SEGMENT_PLOTS]
+
+
 def plot_all_saturation_tables(df, mode=None):
     plot_genes(df, mode)
 
-    genes_list = df["GENE_NAME"].unique()[:200]
+    genes_list = _genes_for_segment_plots(df)
     plot_domains(df, genes=genes_list, mode=mode)
     plot_exons(df, genes=genes_list, mode=mode)
 
@@ -456,7 +483,7 @@ def plot_all_saturation_tables(df, mode=None):
 def plot_all_saturation_tables_by_freq(df, mode=None):
     plot_genes_by_freq(df, mode=mode)
 
-    genes_list = df["GENE_NAME"].unique()[:200]
+    genes_list = _genes_for_segment_plots(df)
     plot_domains_by_freq(df, genes=genes_list, mode=mode)
     plot_exons_by_freq(df, genes=genes_list, mode=mode)
 
@@ -518,11 +545,14 @@ def cli(rich_panel, expanded_panel, consensus_panel, maf, plots_dir, genes, grou
 
     grouping_modes_list = [m.strip() for m in grouping_modes.split(',')]
 
-    try :
+    try:
         # Run generation
         generate_all_saturation_plots(consensus_enriched_expanded, somatic_maf_clean, grouping_modes=grouping_modes_list)
     except Exception as e:
-        print(f"Error during plot generation: {e}", file=sys.stderr)
+        # Re-raise as a ClickException so the process exits non-zero and the
+        # Nextflow task is marked as failed instead of silently succeeding.
+        LOG.error("Error during plot generation: %s", e, exc_info=LOG.isEnabledFor(logging.DEBUG))
+        raise click.ClickException(f"Error during plot generation: {e}") from e
 
 
 if __name__ == '__main__':

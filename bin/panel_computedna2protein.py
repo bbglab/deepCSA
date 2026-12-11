@@ -43,7 +43,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 # Logging
 logging.basicConfig(
-    format="%(asctime)s | %(levelname)s | %(name)s - %(message)s", level=logging.DEBUG, datefmt="%m/%d/%Y %I:%M:%S %p"
+    format="%(asctime)s | %(levelname)s | %(name)s - %(message)s", level=logging.INFO, datefmt="%m/%d/%Y %I:%M:%S %p"
 )
 logging.getLogger('matplotlib').setLevel(logging.WARNING) # Avoid too much logging
 
@@ -313,7 +313,9 @@ def get_exon_coord_wrapper(gene_n_transcript: pd.DataFrame, gff_df: pd.DataFrame
 
     if final_coord_df.empty:
         LOG.error("No CDS coordinates were retrieved for the specified genes and transcripts.")
-        exit(1)
+        raise click.ClickException(
+            "No CDS coordinates were retrieved for the specified genes and transcripts."
+        )
     else:
         LOG.info(f"Retrieved coordinates for {len(final_coord_df['Gene'].unique())} genes and {len(final_exons_df['ID'].unique())} exons.")
     return final_coord_df, final_exons_df

@@ -185,8 +185,11 @@ def create_mask_matrix(bed_files: list, cohort_bed_file: str) -> None:
             
         else:
             LOG.info("No cohort-wide flagged positions found.")
-    except Exception as e:
-        LOG.warning(f"Could not process cohort-wide BED file {cohort_bed_file}: {e}")
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, KeyError, ValueError) as e:
+        # A malformed cohort BED silently disables cohort-wide masking, which would
+        # make every downstream density/selection result quietly wrong. Fail loudly.
+        LOG.error(f"Could not process cohort-wide BED file {cohort_bed_file}: {e}")
+        raise
 
     # Save to compressed TSV
     mask_matrix.to_csv("flagged_positions.mask.tsv.gz", sep="\t", index=False, compression='gzip')
