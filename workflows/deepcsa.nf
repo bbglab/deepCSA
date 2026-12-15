@@ -64,6 +64,7 @@ include { SIGNATURES                as SIGNATURESINTRONS    } from '../subworkfl
 
 include { PLOTTING_SUMMARY          as PLOTTINGSUMMARY      } from '../subworkflows/local/plottingsummary/main'
 include { PLOTTING_QC               as PLOTTINGQC           } from '../subworkflows/local/plotting_qc/main'
+include { SUMMARY_QC                as SUMMARYQC            } from '../modules/local/plot/summary_qc/main'
 
 include { REGRESSIONS               as REGRESSIONSMUTDENSITY       } from '../subworkflows/local/regressions/main'
 include { REGRESSIONS               as REGRESSIONSOMEGA            } from '../subworkflows/local/regressions/main'
@@ -652,6 +653,16 @@ workflow DEEPCSA {
                 // seqinfo_df,
                 // CREATEPANELS.out.domains_in_panel,
                 // DNA2PROTEINMAPPING.out.depths_exons_positions
+                )
+
+    SUMMARYQC(
+                PLOTDEPTHSEXONSCONS.out.average_depth_sample.map { _meta, depth_per_sample -> depth_per_sample }.first(),
+                PLOTDEPTHSEXONSCONS.out.average_depth_gene.map { _meta, depth_per_gene -> depth_per_gene }.first(),
+                all_mutdensities_file.ifEmpty(file("${projectDir}/assets/placeholder_no_file.tsv", checkIfExists: true)).first(),
+                run_mutdensity,
+                TABLE2GROUP.out.json_allgroups.first(),
+                workflow.runName,
+                workflow.start.format('yyyy-MM-dd')
                 )
 
     if (params.omega || params.oncodrive3d || params.oncodrivefml || params.indels || run_mutdensity) {
