@@ -184,6 +184,13 @@
                     "description": "Whether to remove chrM from the depths table.",
                     "help_text": "If true, any positions on chrM will be removed from the computed depths table. This is useful if you want to exclude mitochondrial DNA from downstream analyses.",
                     "fa_icon": "fas fa-ban"
+                },
+                "canonical_only_chroms": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Keep only canonical chromosomes (chr1-chr22, chrX, chrY) in the depths table.",
+                    "help_text": "If true, unplaced scaffolds (chrUn_*), alternate loci (*_alt), random contigs (*_random) and other non-reference contigs are removed from the computed depths table. These contigs are not part of the primary assembly and are absent from most annotation panels, so keeping them only wastes space and can break the consensus panel merge.",
+                    "fa_icon": "fas fa-filter"
                 }
             }
         },

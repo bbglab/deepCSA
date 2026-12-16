@@ -29,7 +29,13 @@ process COMPUTEDEPTHS {
     // positions with a mean depth above a given value
     // if the provided value is 0 this is not used
     def minimum_depth = task.ext.minimum_depth ? "| awk 'NR == 1 {print; next}  {sum = 0; for (i=3; i<=NF; i++) sum += \$i; mean = sum / (NF - 2); if (mean >= ${task.ext.minimum_depth} ) print }'": ""
-    def remove_chrM = task.ext.remove_chrM ? "| egrep -v '^chrM'" : ""
+    def remove_chrM = task.ext.remove_chrM ? "| egrep -v '^(chr)?(M|MT)\\b'" : ""
+
+    // Keep only canonical chromosomes (1..22, X, Y, M.
+    def canonical_only = task.ext.canonical_only ? "| awk 'NR == 1 {print; next} \$1 ~ /^(chr)?([0-9]+|X|Y|M|MT)\$/'": ""
+    
+    // Normalise chromosome names to the 'chr'-prefixed form used everywhere
+    def add_chr_prefix = "| awk 'BEGIN{OFS=\"\\t\"} NR == 1 {print; next} {if (\$1 !~ /^chr/) \$1 = \"chr\" \$1; print}'"
     """
     ls -1 *.bam > bam_files_list.txt;
     samtools \\
@@ -40,6 +46,8 @@ process COMPUTEDEPTHS {
         -f bam_files_list.txt \\
         | tail -c +2 \\
         ${remove_chrM} \\
+        ${canonical_only} \\
+        ${add_chr_prefix} \\
         ${minimum_depth} \\
         | gzip -c > ${prefix}.depths.tsv.gz;
 
