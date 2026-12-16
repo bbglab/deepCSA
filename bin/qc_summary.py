@@ -7,7 +7,7 @@ This summary QC includes as of now:
 -   A description of the run: pipeline version, input and mutation filters.
 -   Depth distribution of all samples and genes, with outliers highlighted.
 -   Mutation density distribution of all samples and genes, with outliers highlighted.
--   Scatter plot of mutation density vs depth for all samples.
+-   Scatter plot of mutation density vs depth for all samples (third page).
 
 Command-line Arguments
 ----------------------
@@ -71,7 +71,7 @@ GENE_REGIONS = ["synonymous", "non_protein_affecting"]
 IQR_FACTOR = 1.5
 ZSCORE_THRESHOLD = 2
 MIN_POINTS = 3
-LABEL_CAP = 15  # name labels per plot, shared evenly by its violins
+LABEL_CAP = 10  # name labels per plot, shared evenly by its violins
 
 TEXT, TEXT2, GRID, POINT, OUTLIER = "#191919", "#666666", "#e6e6e6", "#8a8a8a", "#dc3c3d"
 DEPTH_COLOR = CATEGORIES["all"][1]
@@ -94,7 +94,7 @@ NOTE_LINE = 0.013
 ROW_LINE = 0.016
 VALUE_X = 0.20              # x of the values in the run description
 DEPTH_NOTE_LINES = 6
-DENSITY_NOTE_LINES = 4
+DENSITY_NOTE_LINES = 16
 
 
 def read_depth(path: str, id_col: str, value_col: str) -> pd.Series:
@@ -742,18 +742,16 @@ def draw_depth_section(
     return notes, bottom
 
 
-def draw_scatter_section(
-    fig: Figure, top: float, mutden: pd.DataFrame, samples: list[str], all_values: pd.Series, all_flags: pd.Series
+def draw_scatter_page(
+    fig: Figure, mutden: pd.DataFrame, samples: list[str], all_values: pd.Series, all_flags: pd.Series
 ) -> list[str]:
     """
-    Draw section 4 (mutation density vs depth) from `top` down to the bottom margin of the page.
+    Draw section 4 (mutation density vs depth) on the third page.
 
     Parameters
     ----------
     fig : matplotlib.figure.Figure
         Page to draw on.
-    top : float
-        Baseline of the section title, in figure units.
     mutden : pandas.DataFrame
         Mutation density table (``all_mutdensities.tsv``).
     samples : list of str
@@ -768,9 +766,7 @@ def draw_scatter_section(
     """
     source = f"{MUTDENSITY_DIR}/all_mutdensities.tsv"
     notes = []
-    fig.text(LEFT, top, "4  Mutation density vs depth", fontsize=14, weight="bold", color=TEXT)
-    ax_top = top - 0.03
-    ax = fig.add_axes([0.10, 0.075, 0.50, ax_top - 0.075])
+    ax = fig.add_axes([0.10, 0.50, RIGHT - 0.10, 0.38])
     pts = scatter_points(mutden, samples)
     out = pts.index.isin(all_flags[all_flags].index)
     ax.scatter(pts.x[~out], pts.y[~out], s=14, color=POINT, alpha=0.8, linewidths=0)
@@ -785,13 +781,13 @@ def draw_scatter_section(
     ax.set_xlabel("Sequencing depth (Mb sequenced)")
     ax.set_ylabel("Mutation density, all (per Mb)")
     style_axes(ax)
-    draw_text_block(fig, 0.64, ax_top, 0.30, "How to read it", [
+    draw_text_block(fig, LEFT, 0.44, RIGHT - LEFT, "How to read it", [
         "One dot per sample.",
         "Flat cloud: density does not depend on depth (good).",
         "Trend up or down: density is confounded by depth; compare samples of similar depth "
         "(see qc/metrics_vs_depth).",
         "Wider spread at low depth: expected, fewer sequenced bases give noisier densities.",
-        "Red: outlier in 'All' (rule above).",
+        "Red: outlier in 'All' mutation density (section 3).",
     ], source=source)
     return notes
 
@@ -800,7 +796,7 @@ def draw_density_page(
     fig: Figure, mutden: pd.DataFrame, samples: list[str], genes: list[str], rng: np.random.Generator
 ) -> list[str]:
     """
-    Draw sections 3 (mutation density QC) and 4 (mutation density vs depth) on the second page.
+    Draw section 3 (mutation density) on the second page.
 
     Parameters
     ----------
@@ -825,8 +821,8 @@ def draw_density_page(
              fontsize=8.5, color=TEXT2)
     notes = []
     for rect, title, mode, regions, panel_genes, where in [
-        ([0.10, 0.60, 0.50, 0.27], "Per sample", "per_sample", list(CATEGORIES), None, "per sample"),
-        ([0.68, 0.60, 0.26, 0.27], "Per gene (samples pooled)", "per_gene", GENE_REGIONS, genes, "per gene"),
+        ([0.10, 0.52, 0.50, 0.35], "Per sample", "per_sample", list(CATEGORIES), None, "per sample"),
+        ([0.68, 0.52, 0.26, 0.35], "Per gene (samples pooled)", "per_gene", GENE_REGIONS, genes, "per gene"),
     ]:
         ax = fig.add_axes(rect)
         ax.set_title(title, fontsize=10, weight="bold", loc="left")
@@ -841,8 +837,8 @@ def draw_density_page(
                                   log_extremes=True)
         for region, (_, values, _, _), rest, zero_ids in zip(regions, panels, unlabelled, zeros):
             notes += panel_notes(f"{where}, {CATEGORIES[region][0]}", values, rest, zero_ids)
-    draw_legend(fig, 0.545)
-    y = draw_notes(fig, 0.525, notes, max_lines=DENSITY_NOTE_LINES, source=source)
+    draw_legend(fig, 0.465)
+    y = draw_notes(fig, 0.445, notes, max_lines=DENSITY_NOTE_LINES, source=source)
     draw_text_block(fig, LEFT, y - 0.01, RIGHT - LEFT,
                     "What this shows and what to look for", [
         "Mutation density = distinct SNVs / sequenced bases × 10⁶, per category of positions "
@@ -854,9 +850,6 @@ def draw_density_page(
         "• High gene (synonymous or non-protein-affecting): usually a hypermutable or artefact-prone region, "
         "e.g. a promoter. Low gene: can inflate dN/dS. Read the selection results of either with care.",
     ], source=f"{source} (MUTTYPES = SNV)")
-
-    all_values, all_flags, _ = density_panel(mutden, "all", "per_sample", samples)
-    notes += draw_scatter_section(fig, 0.30, mutden, samples, all_values, all_flags)
     return notes
 
 
@@ -870,8 +863,8 @@ def build_report(
     depth_prefix: str = "all_samples.exons_cons",
 ) -> dict:
     """
-    Write the summary QC PDF: run description and depth QC on page 1, mutation density QC on page 2 when it
-    was computed.
+    Write the summary QC PDF: run description and depth QC on page 1; when mutation density was computed,
+    mutation density on page 2 and mutation density vs depth on page 3.
 
     Parameters
     ----------
@@ -896,7 +889,7 @@ def build_report(
         ``{"pages": int, "notes": list of str}``: number of pages written and every note line drawn under a plot.
     """
     rng = np.random.default_rng(0)
-    n_pages = 1 if mutden is None else 2
+    n_pages = 1 if mutden is None else 3
     depth_sources = (
         f"{DEPTH_SUMMARY_DIR}/{depth_prefix}.avgdepth_per_sample.tsv",
         f"{DEPTH_SUMMARY_DIR}/{depth_prefix}.avgdepth_per_gene.tsv",
@@ -914,8 +907,14 @@ def build_report(
         plt.close(fig)
 
         if mutden is not None:
-            fig = new_page(run_info, "3  Mutation density QC", 2, n_pages)
+            fig = new_page(run_info, "3  Mutation density", 2, n_pages)
             notes += draw_density_page(fig, mutden, samples, list(depth_gene.index), rng)
+            pdf.savefig(fig)
+            plt.close(fig)
+
+            fig = new_page(run_info, "4  Mutation density vs depth", 3, n_pages)
+            all_values, all_flags, _ = density_panel(mutden, "all", "per_sample", samples)
+            notes += draw_scatter_page(fig, mutden, samples, all_values, all_flags)
             pdf.savefig(fig)
             plt.close(fig)
     return {"pages": n_pages, "notes": notes}
