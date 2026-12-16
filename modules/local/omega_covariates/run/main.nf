@@ -69,9 +69,9 @@ process OMEGA_COVARIATES_RUN {
 
     stub:
     """
-    touch data.tsv
-    touch omega.tsv
-    touch omega.grouped.tsv
+    touch data.${group}.tsv
+    touch omega.${group}.tsv
+    touch omega.${group}.grouped.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

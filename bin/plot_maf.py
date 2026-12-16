@@ -432,12 +432,12 @@ def plot_mutation_counts_by_muttype(maf, count_column, per_sample=False):
             ax=ax
         )
 
-        ax.set_xlabel(f"Number of mutated reads ({count_column})")
+        ax.set_xlabel(f"Mutation type")
         ax.set_ylabel("Proportion of mutations")
         ax.set_title(f"Proportion of mutations per number of mutated reads per mutation type\n(all samples combined)")
         ax.set_xticklabels(ax.get_xticklabels(), rotation=45, fontsize = 5)
 
-        sns.move_legend(ax, "upper left", bbox_to_anchor=(1, 1), title="Mutation type")
+        sns.move_legend(ax, "upper left", bbox_to_anchor=(1, 1), title=f"Number of\nmutated\nreads\n({count_column})")
         sns.despine()
 
         plt.tight_layout()
