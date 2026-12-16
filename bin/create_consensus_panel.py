@@ -1,11 +1,81 @@
 #!/usr/bin/env python
 
 
+import gzip
+import io
+
 import polars as pl
 import click
 
 # Columns in the depths file that are not per-sample depth values.
 DEPTHS_NON_SAMPLE_COLS = ["CHROM", "POS", "CONTEXT"]
+
+# Schema of the compact annotation panel. Pinned explicitly so chunked reads
+# do not have to infer types (and so POS stays Int64 for the merge logic).
+PANEL_SCHEMA = {
+    "CHROM": pl.String,
+    "POS": pl.Int64,
+    "REF": pl.String,
+    "ALT": pl.String,
+    "MUT_ID": pl.String,
+    "GENE": pl.String,
+    "IMPACT": pl.String,
+    "CONTEXT_MUT": pl.String,
+    "CONTEXT": pl.String,
+}
+
+
+def _open_text(path):
+    """Open a text file for reading, transparently handling gzip."""
+    if path.endswith(".gz"):
+        return gzip.open(path, "rt")
+    return open(path)
+
+
+def _read_header_line(path):
+    """Read only the first line of a (possibly gzipped) TSV file."""
+    with _open_text(path) as fh:
+        return fh.readline()
+
+
+def _iter_tsv_chunks(path, header_line, chunk_size, schema=None):
+    """
+    Yield DataFrames of at most `chunk_size` rows from a TSV file.
+
+    This deliberately does NOT use `pl.read_csv_batched`: that reader
+    materialises the ENTIRE file before yielding the first batch, so
+    `batch_size` does not bound memory at all (a 14 GB panel fails with
+    `OSError: Cannot allocate memory`). Reading the lines in Python and
+    parsing each chunk with `pl.read_csv` keeps peak memory at one chunk.
+
+    `header_line` is the already-read header (with trailing newline); it is
+    prepended to every chunk so each chunk parses as a self-contained CSV.
+
+    `schema` pins the column types. Without it every column would be read as
+    String (`infer_schema_length=0`), which breaks the numeric POS comparisons
+    and the Int64 depth casts downstream.
+    """
+    with _open_text(path) as fh:
+        # Skip the header; the caller already read and validated it.
+        fh.readline()
+        while True:
+            lines = []
+            for _ in range(chunk_size):
+                line = fh.readline()
+                if not line:
+                    break
+                lines.append(line)
+            if not lines:
+                break
+
+            chunk = pl.read_csv(
+                io.StringIO(header_line + "".join(lines)),
+                separator="\t",
+                schema=schema,
+                infer_schema_length=0,
+            )
+            del lines
+            yield chunk
 
 
 def _chrom_rank(chrom):
@@ -49,38 +119,6 @@ def _chrom_rank_expr(chrom_col="CHROM"):
         .when(name.is_in(["M", "MT"])).then(pl.lit(25))
         .otherwise(pl.lit(1000))
     )
-
-
-def _is_canonical_chrom_expr(chrom_col="CHROM"):
-    """
-    Build a Polars expression that is True for canonical chromosomes only.
-
-    Canonical = chr1..chr22, chrX, chrY, chrM (with or without the 'chr'
-    prefix). Everything else — unplaced scaffolds (chrUn_*), alternate loci
-    (*_alt), random contigs (*_random), and any other non-reference contig —
-    is excluded.
-
-    These contigs are junk for a consensus panel: they are not part of the
-    primary assembly, they are absent from most annotation panels, and their
-    presence in only one of the two streams breaks the merge. Because they
-    sort after every canonical chromosome (rank 1000), a tail sitting on such
-    a contig can never be consumed by the cutoff, which stalls the loop.
-    Dropping them up front removes both the junk and the deadlock.
-
-    chrM is deliberately KEPT here: it is a real assembled chromosome, not a
-    scaffold. Dropping it is handled upstream, in the captured panel.
-    """
-    name = pl.col(chrom_col).str.strip_prefix("chr")
-    return name.str.contains(r"^\d+$") | name.is_in(["X", "Y", "M", "MT"])
-
-
-def _drop_non_canonical(df):
-    """
-    Drop rows on non-canonical contigs (see `_is_canonical_chrom_expr`).
-    """
-    if df.height == 0:
-        return df
-    return df.filter(_is_canonical_chrom_expr())
 
 
 def _pos_key(chrom, pos):
@@ -223,40 +261,50 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
     if gene_list and version in ['introns_intergenic', 'non_protein_affecting']:
         gene_list.append('-')
 
-    # Stream the compact annotation panel in batches and write the matching
+    # Stream the compact annotation panel in chunks and write the matching
     # positions incrementally, so the full panel is never held in memory.
     output_path = f"consensus.{version}.tsv"
     header_written = False
     n_written = 0
 
-    panel_reader = pl.read_csv_batched(
+    panel_header_line = _read_header_line(compact_annot_panel_path)
+    panel_chunks = _iter_tsv_chunks(
         compact_annot_panel_path,
-        separator="\t",
-        batch_size=batch_size * 3, # batch size is 3x of the depths batch size
+        panel_header_line,
+        batch_size * 3,
+        schema=PANEL_SCHEMA,
     )
 
 
     ### DEPTHS file
-    # Read only the header first to discover the sample columns.
-    header = pl.read_csv(depths_path, separator="\t", n_rows=0)
-    sample_cols = [c for c in header.columns if c not in DEPTHS_NON_SAMPLE_COLS]
+    # Read only the header line to discover the sample columns. (Using
+    # `pl.read_csv(..., n_rows=0)` here would materialise the whole file.)
+    depths_header_line = _read_header_line(depths_path)
+    header_columns = depths_header_line.rstrip("\n").split("\t")
+    sample_cols = [c for c in header_columns if c not in DEPTHS_NON_SAMPLE_COLS]
     if not sample_cols:
         raise ValueError(f"No sample depth columns found in {depths_path}")
 
     # Running per-sample count of failing cells among passing positions.
     failing_counts = {sample: 0 for sample in sample_cols}
 
-    depths_reader = pl.read_csv_batched(
-        depths_path,
-        separator="\t",
-        batch_size=batch_size,
+    # CHROM/CONTEXT are strings, POS and every sample column are integer
+    # counts. (POS is listed in DEPTHS_NON_SAMPLE_COLS because it is not a
+    # sample column, but it is still numeric.)
+    depths_schema = {
+        c: (pl.Int64 if c == "POS" else pl.String)
+        if c in DEPTHS_NON_SAMPLE_COLS
+        else pl.Int64
+        for c in header_columns
+    }
+    depths_chunks = _iter_tsv_chunks(
+        depths_path, depths_header_line, batch_size, schema=depths_schema
     )
 
     # Rows carried over from the previous iteration: the tail of each stream
     # whose (CHROM, POS) is beyond the last position seen in the other stream.
     lagging_depths = pl.DataFrame(schema={"CHROM": pl.String, "POS": pl.Int64})
-    lagging_panel = pl.DataFrame(schema={'CHROM': pl.String, 'POS': pl.Int64, 'REF': pl.String, 'ALT': pl.String,
-                                         'MUT_ID': pl.String, 'GENE': pl.String, 'IMPACT': pl.String, 'CONTEXT_MUT': pl.String, 'CONTEXT': pl.String})
+    lagging_panel = pl.DataFrame(schema=PANEL_SCHEMA)
 
     depths_exhausted = False
     panel_exhausted = False
@@ -266,19 +314,19 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
     prev_depths_height = -1
 
     while True:
-        # Pull a new depths batch only when the carried-over tail is too small
-        # and the reader still has data.
+        # Pull a new depths chunk only when the carried-over tail is too small
+        # and the iterator still has data.
         if not depths_exhausted and lagging_depths.height < batch_size:
-            depths_batches = depths_reader.next_batches(1)
-            if not depths_batches:
+            depths_batches = next(depths_chunks, None)
+            if depths_batches is None:
                 depths_exhausted = True
         else:
             print("Not loading depths")
             depths_batches = None
 
         if not panel_exhausted and lagging_panel.height < batch_size * 3:
-            panel_batches = panel_reader.next_batches(1)
-            if not panel_batches:
+            panel_batches = next(panel_chunks, None)
+            if panel_batches is None:
                 panel_exhausted = True
         else:
             panel_batches = None
@@ -289,20 +337,19 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
 
         # Remember whether this iteration pulled fresh data, before the raw
         # batches are released below (the stall guard needs it).
-        loaded_any = bool(depths_batches) or bool(panel_batches)
+        loaded_any = depths_batches is not None or panel_batches is not None
 
         # --- depths side -------------------------------------------------
-        if depths_batches:
-            # Drop non-canonical contigs (chrUn_*, *_alt, *_random, chrM, ...)
-            # before anything else: they are junk for a consensus panel and,
-            # because they sort after every canonical chromosome, a tail
-            # sitting on one of them can never be consumed by the merge
-            # cutoff — which stalls the loop.
-            depth_batch = _drop_non_canonical(depths_batches[0])
+        if depths_batches is not None:
+            depth_batch = depths_batches
             depth_passing, failing_batch = _passing_positions(
                 depth_batch, consensus_min_depth, compliance_threshold, sample_cols
             )
-            failing_counts.update(failing_batch)
+            # Accumulate across chunks: `dict.update` would overwrite the
+            # running totals with the current chunk's counts, so only the last
+            # chunk's failures would survive.
+            for sample, count in failing_batch.items():
+                failing_counts[sample] += count
 
             # Release the full-width depths batch as soon as it has been
             # reduced to the (much smaller) passing-position set, so it does
@@ -315,9 +362,9 @@ def create_consensus_panel(compact_annot_panel_path, depths_path, version, conse
             depth_passing = lagging_depths
 
         # --- panel side --------------------------------------------------
-        if panel_batches:
+        if panel_batches is not None:
             panel_batch = pl.concat([
-                lagging_panel, _drop_non_canonical(panel_batches[0])
+                lagging_panel, panel_batches
             ])
             # Release the raw panel batch now that it has been concatenated.
             del panel_batches

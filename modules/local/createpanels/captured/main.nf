@@ -28,10 +28,12 @@ process CREATECAPTUREDPANELS {
     script:
     def prefix = task.ext.prefix ?: ""
     prefix = "${meta.id}${prefix}"
+    def remove_chrM = task.ext.remove_chrM ? "--remove_chrM" : ""
     """
     create_panel_versions.py \\
         --compact-annot-panel-path ${compact_captured_panel_annotation} \\
-        --output ${prefix};
+        --output ${prefix} \\
+        ${remove_chrM};
     
     mkdir temp_sort_directory;
 
