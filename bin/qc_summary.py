@@ -4,9 +4,10 @@
 Generate QC summary plots for a deepCSA run.
 
 This summary QC includes as of now:
+-   A description of the run: pipeline version, input and mutation filters.
 -   Depth distribution of all samples and genes, with outliers highlighted.
 -   Mutation density distribution of all samples and genes, with outliers highlighted.
--   Scatter plot of mutation density vs depth for all samples
+-   Scatter plot of mutation density vs depth for all samples.
 
 Command-line Arguments
 ----------------------
@@ -18,10 +19,10 @@ mutdensities : str, optional
     Path to ``all_mutdensities.tsv``. Omit it when mutation density was not computed: the report then has one page.
 groups : str
     Path to the groups JSON file; its ``all_samples`` key gives the sample list.
-run-name : str
-    Run name shown in the header and footer of every page.
-run-date : str
-    Run date shown in the header of every page.
+run-info : str
+    Path to the run description JSON written by the pipeline (``summaryQcRunInfo`` in
+    ``subworkflows/local/utils_nfcore_deepcsa``): pipeline version, Nextflow version, profile, run date
+    and all pipeline params under ``params``.
 output : str
     Output PDF path (default: ``summary_QC.pdf``).
 
@@ -51,7 +52,6 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
-from matplotlib.ticker import FuncFormatter
 
 from mutation_densities_qc import filter_mutdensities, z_score_log10 
 
@@ -71,7 +71,7 @@ GENE_REGIONS = ["synonymous", "non_protein_affecting"]
 IQR_FACTOR = 1.5
 ZSCORE_THRESHOLD = 2
 MIN_POINTS = 3
-LABEL_CAP = 15
+LABEL_CAP = 15  # name labels per plot, shared evenly by its violins
 
 TEXT, TEXT2, GRID, POINT, OUTLIER = "#191919", "#666666", "#e6e6e6", "#8a8a8a", "#dc3c3d"
 DEPTH_COLOR = CATEGORIES["all"][1]
@@ -88,8 +88,12 @@ RC = {
 A4 = (8.27, 11.69)
 LEFT, RIGHT = 0.06, 0.94
 CHARS_PER_PAGE_WIDTH = 145  # characters of 7.8 pt text that fit across the full A4 width
+MONO_CHARS_PER_PAGE_WIDTH = 130  # same for 7.4 pt DejaVu Sans Mono (measured)
 TEXT_LINE = 0.013           # one 7.8 pt line at linespacing 1.55, in figure height units (measured)
 NOTE_LINE = 0.013
+ROW_LINE = 0.016
+VALUE_X = 0.20              # x of the values in the run description
+DEPTH_NOTE_LINES = 6
 DENSITY_NOTE_LINES = 4
 
 
@@ -133,6 +137,24 @@ def read_samples(groups_json: str) -> list[str]:
         return [str(s) for s in json.load(f)["all_samples"]]
 
 
+def read_run_info(path: str) -> dict:
+    """
+    Read the run description written by the pipeline.
+
+    Parameters
+    ----------
+    path : str
+        Path to ``run_info.json``.
+
+    Returns
+    -------
+    dict
+        Run description; see ``run_description_rows`` for the keys used.
+    """
+    with open(path) as f:
+        return json.load(f)
+
+
 def read_mutdensities(path: str) -> pd.DataFrame:
     """
     Read the mutation density table.
@@ -164,7 +186,7 @@ def iqr_outliers(values: pd.Series) -> pd.Series:
     Returns
     -------
     pandas.Series
-        Boolean flags on the same index as ``values``; all False when there are fewer than ``MIN_POINTS`` values.
+        Boolean flags on the same index as `values`; all False when there are fewer than `MIN_POINTS` values.
     """
     if len(values) < MIN_POINTS:
         return pd.Series(False, index=values.index)
@@ -182,15 +204,15 @@ def density_panel(
     Parameters
     ----------
     mutden : pandas.DataFrame
-        Mutation density table (``all_mutdensities.tsv``).
+        Mutation density table (`all_mutdensities.tsv`).
     region : str
-        Category of positions (``REGIONS`` value), e.g. ``"all"`` or ``"synonymous"``.
+        Category of positions (`REGIONS` value), e.g. `"all"` or `"synonymous"`.
     mode : str
-        ``"per_sample"`` (one value per sample, all genes) or ``"per_gene"`` (one value per gene, samples pooled).
+        `"per_sample"` (one value per sample, all genes) or `"per_gene"` (one value per gene, samples pooled).
     samples : list of str
-        Samples of the run, used in ``"per_sample"`` mode.
+        Samples of the run, used in `"per_sample"` mode.
     genes : list of str, optional
-        If given, keep only these genes (used in ``"per_gene"`` mode to restrict to the panel genes).
+        If given, keep only these genes (used in `"per_gene"` mode to restrict to the panel genes).
 
     Returns
     -------
@@ -199,19 +221,17 @@ def density_panel(
     flags : pandas.Series
         Boolean outlier flags (``|zscore| > ZSCORE_THRESHOLD``) on the same index as ``values``.
     zero_ids : list of str
-        Samples or genes with density 0, which cannot be drawn on a log axis.
+        Samples or genes with density 0, left out of the rule (log10 of 0 is undefined) and of the plot.
     """
     id_col = "SAMPLE_ID" if mode == "per_sample" else "GENE"
     mutden = mutden.copy()
     mutden["SAMPLE_ID"] = mutden["SAMPLE_ID"].astype(str)
-    rows = filter_mutdensities(mutden, region, "all_samples", mode, samples)
+    rows = filter_mutdensities(mutdensity_df=mutden, region=region, sample_name="all_samples", mode=mode, samples=samples)
     if genes is not None:
         rows = rows[rows["GENE"].isin(genes)]
 
     nonzero = rows[rows["MUTDENSITY_MB"] > 0]
     if len(nonzero) < MIN_POINTS or nonzero["MUTDENSITY_MB"].nunique() < 2:
-        # scipy's zscore is undefined (too few points) or degenerate (zero variance,
-        # warns); neither can have outliers, so skip it rather than leak NaNs/warnings
         zero_ids = rows.loc[rows["MUTDENSITY_MB"] == 0, id_col].tolist()
         values = pd.Series(nonzero["MUTDENSITY_MB"].values, index=nonzero[id_col].values, dtype=float)
         return values, pd.Series(False, index=values.index), zero_ids
@@ -240,18 +260,54 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
     """
     df = mutden.copy()
     df["SAMPLE_ID"] = df["SAMPLE_ID"].astype(str)
-    rows = filter_mutdensities(df, "all", "all_samples", "per_sample", samples)
+    rows = filter_mutdensities(mutdensity_df=df, region="all", sample_name="all_samples", mode="per_sample", samples=samples)
     return pd.DataFrame(
         {"x": (rows["DEPTH"] / 1e6).values, "y": rows["MUTDENSITY_MB"].values},
         index=rows["SAMPLE_ID"].values,
     )
 
 
+def run_description_rows(run_info: dict, n_samples: int) -> list[tuple[str, list[str]]]:
+    """
+    Build the rows of section 1, which describe how the run was set up.
+
+    Parameters
+    ----------
+    run_info : dict
+        Run description from the pipeline: `pipeline_version`, `nextflow_version`, `profile` and `params`,
+        of which `input`, `confidence_level`, `no_filter`, `mutation_depth_threshold`, `germline_threshold`,
+        `gnomad_af_threshold`, `filter_criteria` and `filter_criteria_somatic` are used.
+    n_samples : int
+        Number of samples of the run.
+
+    Returns
+    -------
+    list of tuple
+        One ``(label, paragraphs)`` per row.
+    """
+    params = run_info["params"]
+    if params["no_filter"]:
+        thresholds = "FILTER tags only (no depth or VAF filter)"
+    else:
+        thresholds = (f"depth ≥ {params['mutation_depth_threshold']:g}  ·  "
+                      f"somatic VAF ≤ {params['germline_threshold']:g}")
+    tags = [c.removeprefix("notcontains ")
+            for c in params["filter_criteria"] + params["filter_criteria_somatic"]]
+    return [
+        ("Pipeline", [f"deepCSA {run_info['pipeline_version']}  ·  Nextflow {run_info['nextflow_version']}  ·  "
+                      f"profile: {run_info['profile']}"]),
+        ("Input", [f"{Path(params['input']).name}  ·  {n_samples} samples"]),
+        ("Mutations", [f"duplex confidence: {params['confidence_level']}  ·  {thresholds}  ·  "
+                       f"gnomAD_SNP: gnomAD AF > {params['gnomad_af_threshold']:g}",
+                       f"excluded FILTER tags: {', '.join(tags) or 'none'}"]),
+    ]
+
+
 def select_labels(
     values: pd.Series, flags: pd.Series, cap: int = LABEL_CAP, log: bool = False
-) -> tuple[list[str], int]:
+) -> tuple[list[str], list[str]]:
     """
-    Choose which outliers get a name label: the most extreme first, at most ``cap``.
+    Split the outliers into those that get a name label (the ``cap`` most extreme) and the rest.
 
     Parameters
     ----------
@@ -262,23 +318,23 @@ def select_labels(
     cap : int, optional
         Maximum number of labels.
     log : bool, optional
-        Measure extremeness on log10 values (for mutation density panels).
+        Measure extremeness on log10 values (mutation density, whose outlier rule is on log10).
 
     Returns
     -------
-    labels : list of str
-        Ids to label, sorted by decreasing distance to the median.
-    n_extra : int
-        Number of flagged ids left without a label.
+    labelled : list of str
+        Ids to label, most extreme first (largest distance to the median).
+    unlabelled : list of str
+        The other outlier ids, most extreme first.
     """
     centred = np.log10(values) if log else values
     distance = (centred - centred.median()).abs()[flags.values]
-    ordered = distance.sort_values(ascending=False, kind="stable")
-    return [str(i) for i in ordered.index[:cap]], max(len(ordered) - cap, 0)
+    ordered = [str(i) for i in distance.sort_values(ascending=False, kind="stable").index]
+    return ordered[:cap], ordered[cap:]
 
 
 def panel_notes(
-    where: str, values: pd.Series, n_extra: int, source: str, zero_ids: list[str] | None = None
+    where: str, values: pd.Series, unlabelled: list[str] | None = None, zero_ids: list[str] | None = None
 ) -> list[str]:
     """
     Build the note lines drawn under a plot for one violin.
@@ -289,12 +345,10 @@ def panel_notes(
         Panel description used in the notes, e.g. "per sample, All".
     values : pandas.Series
         Plotted values of the violin.
-    n_extra : int
-        Number of outliers left without a label.
-    source : str
-        Published file that holds the numbers.
+    unlabelled : list of str, optional
+        Outliers drawn without a name label.
     zero_ids : list of str, optional
-        Ids with density 0, not drawn on the log axis.
+        Ids with density 0, not drawn.
 
     Returns
     -------
@@ -306,10 +360,10 @@ def panel_notes(
         notes.append(f"No data ({where})")
     elif len(values) < MIN_POINTS:
         notes.append(f"Fewer than {MIN_POINTS} values ({where}): dots only, no outlier rule applied")
+    if unlabelled:
+        notes.append(f"Outliers not labelled: {', '.join(unlabelled)} ({where})")
     if zero_ids:
         notes.append(f"Density 0 (not shown): {', '.join(zero_ids)} ({where})")
-    if n_extra:
-        notes.append(f"+ {n_extra} more outliers ({where}): see {source}")
     return notes
 
 
@@ -327,37 +381,17 @@ def style_axes(ax: Axes) -> None:
     ax.set_axisbelow(True)
 
 
-def set_log_ticks(ax: Axes) -> None:
-    """
-    Label a y axis that holds log10 values with ticks in real units (1, 2, 5, 10, ...).
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Axes whose y values are log10-transformed.
-    """
-    lo, hi = ax.get_ylim()
-    decades = range(int(np.floor(lo)) - 1, int(np.ceil(hi)) + 1)
-    for steps in ((1, 2, 5), (1,), range(1, 10)):
-        ticks = [m * 10.0 ** d for d in decades for m in steps if lo <= np.log10(m * 10.0 ** d) <= hi]
-        if 2 <= len(ticks) <= 12:
-            ax.set_yticks(np.log10(ticks), [f"{t:g}" for t in ticks])
-            return
-    # range too narrow or too wide for round ticks: keep matplotlib's ticks, shown in real units
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{10 ** y:.3g}"))
-
-
 def draw_violins(
     ax: Axes,
     panels: list[tuple[str, pd.Series, pd.Series, str]],
     rng: np.random.Generator,
-    log: bool = False,
     ylabel: str = "",
-) -> list[int]:
+    log_extremes: bool = False,
+) -> list[list[str]]:
     """
-    Draw one violin per panel with a narrow box, every value as a jittered dot, and labelled red outliers.
+    Draw one violin per panel with a narrow box, every value as a jittered dot, and red outliers.
 
-    The ``LABEL_CAP`` labels of the axes are split evenly across its violins, most extreme outliers first.
+    The ``LABEL_CAP`` name labels of the axes are shared evenly by its violins, most extreme outliers first.
 
     Parameters
     ----------
@@ -367,24 +401,24 @@ def draw_violins(
         One ``(tick label, values, outlier flags, colour)`` per violin.
     rng : numpy.random.Generator
         Generator for the horizontal jitter (seeded, so the PDF is reproducible).
-    log : bool, optional
-        Draw log10 values with real-unit tick labels.
     ylabel : str, optional
         Y-axis label.
+    log_extremes : bool, optional
+        Rank outliers for labelling on log10 values (see ``select_labels``).
 
     Returns
     -------
-    list of int
-        Number of outliers left without a label, per panel.
+    list of list of str
+        Outliers left without a name label, per panel.
     """
-    texts, extras, dots_x, dots_y = [], [], [], []
+    texts, unlabelled, dots_x, dots_y = [], [], [], []
     cap = LABEL_CAP // len(panels)
     for i, (label, values, flags, color) in enumerate(panels):
         if len(values) == 0:
             ax.text(i, 0.5, "No data", transform=ax.get_xaxis_transform(), ha="center", color=TEXT2)
-            extras.append(0)
+            unlabelled.append([])
             continue
-        vals = np.log10(values.values) if log else values.values
+        vals = values.values
         if len(vals) >= MIN_POINTS:
             if values.nunique() > 1:  # the violin's kernel density needs some spread
                 parts = ax.violinplot(vals, positions=[i], widths=0.75, showextrema=False)
@@ -403,18 +437,16 @@ def draw_violins(
         ax.scatter(x[out], vals[out], s=30, color=OUTLIER, edgecolors="white", linewidths=0.8, zorder=4)
         dots_x += list(x)
         dots_y += list(vals)
-        labels, n_extra = select_labels(values, flags, cap=cap, log=log)
+        labelled, rest = select_labels(values, flags, cap=cap, log=log_extremes)
         positions = dict(zip(values.index.astype(str), zip(x, vals)))
-        texts += [ax.text(*positions[name], name, color=OUTLIER, fontsize=7.5, weight="bold") for name in labels]
-        extras.append(n_extra)
+        texts += [ax.text(*positions[name], name, color=OUTLIER, fontsize=7.5, weight="bold") for name in labelled]
+        unlabelled.append(rest)
     ax.set_xticks(range(len(panels)), [p[0] for p in panels])
     ax.set_xlim(-0.6, len(panels) - 0.4)
-    if log:
-        set_log_ticks(ax)
     ax.set_ylabel(ylabel)
     style_axes(ax)
     place_labels(ax, texts, dots_x, dots_y)
-    return extras
+    return unlabelled
 
 
 def place_labels(ax: Axes, texts: list, dots_x: list[float], dots_y: list[float]) -> None:
@@ -432,9 +464,6 @@ def place_labels(ax: Axes, texts: list, dots_x: list[float], dots_y: list[float]
     """
     if not texts:
         return
-    # For a reproducible PDF with adjustText 1.3.0: cap iterations (its default is a 1 s time limit, so the
-    # result depends on machine speed) and seed numpy's global RNG, which it uses to move labels that land
-    # on the same spot; each such move is also print()ed (leftover debug line), kept out of the logs here.
     state = np.random.get_state()
     np.random.seed(0)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -467,9 +496,45 @@ def wrap(lines: list[str], width: float) -> list[str]:
     return wrapped
 
 
-def draw_text_block(fig: Figure, x: float, top: float, width: float, title: str, lines: list[str]) -> float:
+def draw_source(fig: Figure, x: float, top: float, width: float, source: str) -> float:
     """
-    Draw an explanation block: a bold title and wrapped plain text below it.
+    Draw a "Source:" line in black, the label in bold and the published path(s) in monospace.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Page to draw on.
+    x : float
+        Left edge, in figure units.
+    top : float
+        Top edge, in figure units.
+    width : float
+        Available width, in figure units.
+    source : str
+        Published path(s) holding the numbers.
+
+    Returns
+    -------
+    float
+        Bottom edge of the line(s), in figure units.
+    """
+    label = fig.text(x, top, "Source:", fontsize=7.8, weight="bold", color="black", va="top")
+    label_width = label.get_window_extent(renderer=fig.canvas.get_renderer()).width / fig.bbox.width
+    x_path = x + label_width + 0.006
+    y = top
+    # paths are only broken at spaces: a slightly long line reads better than a path cut in two
+    chars = int((x + width - x_path) * MONO_CHARS_PER_PAGE_WIDTH)
+    for line in textwrap.wrap(source, chars, break_long_words=False, break_on_hyphens=False):
+        fig.text(x_path, y, line, fontsize=7.4, family="DejaVu Sans Mono", color="black", va="top")
+        y -= TEXT_LINE
+    return y
+
+
+def draw_text_block(
+    fig: Figure, x: float, top: float, width: float, title: str, lines: list[str], source: str | None = None
+) -> float:
+    """
+    Draw an explanation block: a bold title, wrapped plain text below it and an optional source line.
 
     Parameters
     ----------
@@ -485,6 +550,8 @@ def draw_text_block(fig: Figure, x: float, top: float, width: float, title: str,
         Block title.
     lines : list of str
         Paragraphs of the block.
+    source : str, optional
+        Published path(s) holding the numbers, drawn with ``draw_source`` after the text.
 
     Returns
     -------
@@ -494,7 +561,10 @@ def draw_text_block(fig: Figure, x: float, top: float, width: float, title: str,
     wrapped = wrap(lines, width)
     fig.text(x, top, title, fontsize=9, weight="bold", color=TEXT, va="top")
     fig.text(x, top - 0.02, "\n".join(wrapped), fontsize=7.8, color=TEXT, va="top", linespacing=1.55)
-    return top - 0.02 - TEXT_LINE * len(wrapped)
+    bottom = top - 0.02 - TEXT_LINE * len(wrapped)
+    if source:
+        bottom = draw_source(fig, x, bottom, width, source)
+    return bottom
 
 
 def draw_notes(
@@ -512,33 +582,26 @@ def draw_notes(
     notes : list of str
         Note lines.
     max_lines : int, optional
-        Maximum number of wrapped lines to draw. Notes that do not fit are left out and counted in a last
-        line "+ K more notes: see <source>".
+        Maximum number of wrapped lines to draw. When the notes need more, the first ``max_lines - 1`` lines are
+        drawn and a last line "… truncated: full list in <source>" says where the rest is.
     source : str, optional
-        Published file named in the "+ K more notes" line.
+        Published file named in the truncation line.
 
     Returns
     -------
     float
         Bottom of the last line, in figure units.
     """
-    wrapped = [wrap([note], RIGHT - LEFT) for note in notes]
-    if max_lines is not None and sum(len(lines) for lines in wrapped) > max_lines:
-        kept, used = [], 0
-        for note, lines in zip(notes, wrapped):
-            if used + len(lines) <= max_lines - 1:
-                kept.append((note, lines))
-                used += len(lines)
-        summary = f"+ {len(notes) - len(kept)} more notes: see {source}"
-        kept.append((summary, [summary]))
-    else:
-        kept = list(zip(notes, wrapped))
+    lines = []
+    for note in notes:
+        color = OUTLIER if note.startswith(("Outliers not labelled", "Density 0")) else TEXT2
+        lines += [(line, color) for line in wrap([note], RIGHT - LEFT)]
+    if max_lines is not None and len(lines) > max_lines:
+        lines = lines[: max_lines - 1] + [(f"… truncated: full list in {source}", OUTLIER)]
     y = top
-    for note, lines in kept:
-        color = OUTLIER if note.startswith(("Density 0", "+ ")) else TEXT2
-        for line in lines:
-            fig.text(LEFT, y, line, fontsize=7.6, color=color, va="top")
-            y -= NOTE_LINE
+    for line, color in lines:
+        fig.text(LEFT, y, line, fontsize=7.6, color=color, va="top")
+        y -= NOTE_LINE
     return y
 
 
@@ -559,16 +622,14 @@ def draw_legend(fig: Figure, y: float) -> None:
     fig.text(0.195, y, "outlier (labelled)", fontsize=7.6, color=TEXT2, va="center")
 
 
-def new_page(run_name: str, run_date: str, title: str, page: int, n_pages: int) -> Figure:
+def new_page(run_info: dict, title: str, page: int, n_pages: int) -> Figure:
     """
     Create an A4 page with the header band, the first section title and the footer.
 
     Parameters
     ----------
-    run_name : str
-        Run name for the header and footer.
-    run_date : str
-        Run date for the header.
+    run_info : dict
+        Run description; its ``pipeline_version`` goes in the header and footer, its ``run_date`` in the header.
     title : str
         Title of the first section on the page.
     page : int
@@ -585,34 +646,65 @@ def new_page(run_name: str, run_date: str, title: str, page: int, n_pages: int) 
     fig.add_artist(Rectangle((0, 0.955), 1, 0.045, transform=fig.transFigure,
                              facecolor=HEADER_COLOR, edgecolor="none"))
     fig.text(LEFT, 0.972, "deepCSA  ·  Summary QC", color="white", fontsize=13, weight="bold", va="center")
-    fig.text(RIGHT, 0.972, f"{run_name}  ·  {run_date}", color="#dfe6ee", fontsize=8.5, va="center", ha="right")
+    version = run_info["pipeline_version"]
+    fig.text(RIGHT, 0.972, f"{version}  ·  {run_info['run_date']}", color="#dfe6ee", fontsize=8.5,
+             va="center", ha="right")
     fig.text(LEFT, 0.925, title, fontsize=14, weight="bold", color=TEXT)
-    fig.text(LEFT, 0.02, f"deepCSA summary QC — {run_name}", fontsize=7, color=TEXT2)
+    fig.text(LEFT, 0.02, f"deepCSA summary QC — {version}", fontsize=7, color=TEXT2)
     fig.text(RIGHT, 0.02, f"Page {page} of {n_pages}", fontsize=7, color=TEXT2, ha="right")
     return fig
 
 
-def draw_depth_page(
-    fig: Figure,
-    depth_sample: pd.Series,
-    depth_gene: pd.Series,
-    samples: list[str],
-    sources: tuple[str, str],
-    rng: np.random.Generator,
-) -> tuple[list[str], float]:
+def draw_run_description(fig: Figure, rows: list[tuple[str, list[str]]], top: float) -> float:
     """
-    Draw sections 1 (samples and genes) and 2 (depth QC) on the first page.
+    Draw section 1: one bold label per row and its wrapped value text.
 
     Parameters
     ----------
     fig : matplotlib.figure.Figure
         Page to draw on.
+    rows : list of tuple
+        `(label, paragraphs)` rows from `run_description_rows`.
+    top : float
+        Top of the first row, in figure units.
+
+    Returns
+    -------
+    float
+        Bottom of the separator line under the section, in figure units.
+    """
+    y = top
+    for label, paragraphs in rows:
+        fig.text(LEFT, y, label, fontsize=8, weight="bold", color=TEXT, va="top")
+        for line in wrap(paragraphs, RIGHT - VALUE_X):
+            fig.text(VALUE_X, y, line, fontsize=7.8, color=TEXT, va="top")
+            y -= ROW_LINE
+        y -= 0.004
+    fig.add_artist(Line2D([LEFT, RIGHT], [y, y], transform=fig.transFigure, color=GRID, linewidth=1))
+    return y
+
+
+def draw_depth_section(
+    fig: Figure,
+    top: float,
+    depth_sample: pd.Series,
+    depth_gene: pd.Series,
+    sources: tuple[str, str],
+    rng: np.random.Generator,
+) -> tuple[list[str], float]:
+    """
+    Draw section 2 (depth): per-sample and per-gene depth plots, notes and explanation.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Page to draw on.
+    top : float
+        Baseline of the section title, in figure units.
     depth_sample : pandas.Series
         Mean depth per sample.
     depth_gene : pandas.Series
         Mean depth per gene.
-    samples : list of str
-        Samples of the run.
     sources : tuple of str
         Published paths of the per-sample and per-gene depth files.
     rng : numpy.random.Generator
@@ -621,44 +713,87 @@ def draw_depth_page(
     Returns
     -------
     notes : list of str
-        Note lines drawn under the plots.
+        Note lines under the plots.
     bottom : float
         Bottom of the last drawn text, in figure units.
     """
-    y = 0.89
-    for name, n in [("Samples", len(samples)), ("Genes", len(depth_gene))]:
-        fig.text(LEFT, y, name, fontsize=9, weight="bold", color=TEXT, va="top")
-        fig.text(0.22, y, str(n), fontsize=9, color=TEXT, va="top")
-        y -= 0.022
-    fig.add_artist(Line2D([LEFT, RIGHT], [y + 0.005, y + 0.005], transform=fig.transFigure, color=GRID, linewidth=1))
-
-    top = y - 0.025
-    fig.text(LEFT, top, "2  Depth QC", fontsize=14, weight="bold", color=TEXT)
+    fig.text(LEFT, top, "2  Depth", fontsize=14, weight="bold", color=TEXT)
     fig.text(LEFT, top - 0.02, "Mean depth on exons of the consensus panel (exons_cons)", fontsize=8.5, color=TEXT2)
     notes = []
-    for x, title, label, values, source, where in [
-        (0.11, "Per sample", "Samples", depth_sample, sources[0], "per sample"),
-        (0.58, "Per gene", "Genes", depth_gene, sources[1], "per gene"),
+    for x, title, label, values, where in [
+        (0.11, "Per sample", "Samples", depth_sample, "per sample"),
+        (0.58, "Per gene", "Genes", depth_gene, "per gene"),
     ]:
-        ax = fig.add_axes([x, top - 0.36, 0.36, 0.30])
+        ax = fig.add_axes([x, top - 0.32, 0.36, 0.26])
         ax.set_title(title, fontsize=10, weight="bold", loc="left")
         flags = iqr_outliers(values)
-        (n_extra,) = draw_violins(ax, [(label, values, flags, DEPTH_COLOR)], rng,
-                                  ylabel="Mean depth (reads per position)")
-        notes += panel_notes(where, values, n_extra, source)
-    draw_legend(fig, top - 0.395)
-    y = draw_notes(fig, top - 0.415, notes)
+        (unlabelled,) = draw_violins(ax, [(label, values, flags, DEPTH_COLOR)], rng, ylabel="Mean depth")
+        notes += panel_notes(where, values, unlabelled)
+    draw_legend(fig, top - 0.355)
+    y = draw_notes(fig, top - 0.375, notes, max_lines=DEPTH_NOTE_LINES, source=sources[0])
     bottom = draw_text_block(fig, LEFT, y - 0.01, RIGHT - LEFT, "What this shows and what to look for", [
-        "Per sample: mean depth of each sample over all exonic positions of the consensus panel. "
-        "Per gene: mean depth of each gene, averaged over samples. Each dot is one sample or gene; "
-        "the violin shows the distribution and the box the middle 50% (line = median).",
-        "Outlier rule: below Q1 − 1.5×IQR or above Q3 + 1.5×IQR of the plotted values.",
-        "• A low-depth sample has less power to detect mutations: its mutation density may be underestimated.",
-        "• A low-depth gene is poorly covered by the panel: results for that gene are less reliable.",
-        "• A high-depth outlier is rarely a problem, but can point to a sample sequenced in a different batch.",
-        f"Source: {sources[0]} and …avgdepth_per_gene.tsv",
-    ])
+        "Per sample: mean depth of each sample over all exonic positions of the consensus panel. ",
+        "Per gene: mean depth of each gene, averaged over samples.\n\n",
+        "Outliers: below Q1 - 1.5×IQR or above Q3 + 1.5×IQR of the plotted values.\n\n",
+        "• A low-depth sample may have fewer mutations: its density might be noisier and less reliable. Check qc/metrics_vs_depth.",
+        "• A low-depth gene has fewer sequenced bases: its density and selection values are less precise, and omega "
+        "may be missing when it has no mutations.",
+    ], source=f"{sources[0]}, {sources[1]}")
     return notes, bottom
+
+
+def draw_scatter_section(
+    fig: Figure, top: float, mutden: pd.DataFrame, samples: list[str], all_values: pd.Series, all_flags: pd.Series
+) -> list[str]:
+    """
+    Draw section 4 (mutation density vs depth) from `top` down to the bottom margin of the page.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Page to draw on.
+    top : float
+        Baseline of the section title, in figure units.
+    mutden : pandas.DataFrame
+        Mutation density table (``all_mutdensities.tsv``).
+    samples : list of str
+        Samples of the run.
+    all_values, all_flags : pandas.Series
+        Per-sample densities of category "all" and their outlier flags, from `density_panel`.
+
+    Returns
+    -------
+    list of str
+        Note lines (only when there is no data).
+    """
+    source = f"{MUTDENSITY_DIR}/all_mutdensities.tsv"
+    notes = []
+    fig.text(LEFT, top, "4  Mutation density vs depth", fontsize=14, weight="bold", color=TEXT)
+    ax_top = top - 0.03
+    ax = fig.add_axes([0.10, 0.075, 0.50, ax_top - 0.075])
+    pts = scatter_points(mutden, samples)
+    out = pts.index.isin(all_flags[all_flags].index)
+    ax.scatter(pts.x[~out], pts.y[~out], s=14, color=POINT, alpha=0.8, linewidths=0)
+    ax.scatter(pts.x[out], pts.y[out], s=32, color=OUTLIER, edgecolors="white", linewidths=0.8)
+    labelled, _ = select_labels(all_values, all_flags, log=True)
+    texts = [ax.text(pts.loc[n, "x"], pts.loc[n, "y"], n, color=OUTLIER, fontsize=7.5, weight="bold")
+             for n in labelled if n in pts.index]
+    place_labels(ax, texts, list(pts.x), list(pts.y))
+    if pts.empty:
+        ax.text(0.5, 0.5, "No data", transform=ax.transAxes, ha="center", color=TEXT2)
+        notes.append("No data (mutation density vs depth)")
+    ax.set_xlabel("Sequencing depth (Mb sequenced)")
+    ax.set_ylabel("Mutation density, all (per Mb)")
+    style_axes(ax)
+    draw_text_block(fig, 0.64, ax_top, 0.30, "How to read it", [
+        "One dot per sample.",
+        "Flat cloud: density does not depend on depth (good).",
+        "Trend up or down: density is confounded by depth; compare samples of similar depth "
+        "(see qc/metrics_vs_depth).",
+        "Wider spread at low depth: expected, fewer sequenced bases give noisier densities.",
+        "Red: outlier in 'All' (rule above).",
+    ], source=source)
+    return notes
 
 
 def draw_density_page(
@@ -683,13 +818,12 @@ def draw_density_page(
     Returns
     -------
     list of str
-        Note lines drawn under the plots.
+        Note lines under the plots.
     """
     source = f"{MUTDENSITY_DIR}/all_mutdensities.tsv"
-    fig.text(LEFT, 0.905, "SNVs per Mb sequenced on the consensus panel  ·  log scale  ·  colours = mutation category",
+    fig.text(LEFT, 0.905, "SNVs per Mb sequenced on the consensus panel  ·  colours = mutation category",
              fontsize=8.5, color=TEXT2)
     notes = []
-    all_values = all_flags = None
     for rect, title, mode, regions, panel_genes, where in [
         ([0.10, 0.60, 0.50, 0.27], "Per sample", "per_sample", list(CATEGORIES), None, "per sample"),
         ([0.68, 0.60, 0.26, 0.27], "Per gene (samples pooled)", "per_gene", GENE_REGIONS, genes, "per gene"),
@@ -700,54 +834,29 @@ def draw_density_page(
         for region in regions:
             label, color = CATEGORIES[region]
             values, flags, zero_ids = density_panel(mutden, region, mode, samples, panel_genes)
-            if mode == "per_sample" and region == "all":
-                all_values, all_flags = values, flags
             tick = label.replace("-", "-\n", 1) if "affecting" in label else label
             panels.append((tick, values, flags, color))
             zeros.append(zero_ids)
-        extras = draw_violins(ax, panels, rng, log=True, ylabel="Mutations per Mb" if mode == "per_sample" else "")
-        for region, (_, values, _, _), n_extra, zero_ids in zip(regions, panels, extras, zeros):
-            notes += panel_notes(f"{where}, {CATEGORIES[region][0]}", values, n_extra, source, zero_ids)
+        unlabelled = draw_violins(ax, panels, rng, ylabel="Mutations per Mb" if mode == "per_sample" else "",
+                                  log_extremes=True)
+        for region, (_, values, _, _), rest, zero_ids in zip(regions, panels, unlabelled, zeros):
+            notes += panel_notes(f"{where}, {CATEGORIES[region][0]}", values, rest, zero_ids)
     draw_legend(fig, 0.545)
-    draw_notes(fig, 0.525, notes, max_lines=DENSITY_NOTE_LINES, source=source)
-    draw_text_block(fig, LEFT, 0.525 - DENSITY_NOTE_LINES * NOTE_LINE - 0.01, RIGHT - LEFT,
+    y = draw_notes(fig, 0.525, notes, max_lines=DENSITY_NOTE_LINES, source=source)
+    draw_text_block(fig, LEFT, y - 0.01, RIGHT - LEFT,
                     "What this shows and what to look for", [
         "Mutation density = distinct SNVs / sequenced bases × 10⁶, per category of positions "
         "(all, protein-affecting, non-protein-affecting, synonymous).",
-        "Outlier rule: |z-score of log10 density| > 2 within each category — the same rule as "
-        "qc/mutdensityqc/compiled_all_flagged_cases.all_samples.tsv.",
-        "• A sample high in every category often points to contamination or a technical artefact; "
-        "high only in protein-affecting can be biology (selection).",
-        "• Per gene, synonymous and non-protein-affecting should be close to neutral: "
-        "a gene far off may have a mapping or annotation problem.",
-        f"Source: {source} (MUTTYPES = SNV).",
-    ])
+        "Outlier rule: |z-score of log10 density| > 2 within each category. For synonymous and non-protein-affecting "
+        "these are the flags in qc/mutdensityqc/compiled_all_flagged_cases.all_samples.tsv.",
+        "• High sample: may be hypermutated or contaminated (check qc/contamination, if run). Low sample: may be "
+        "under-sequenced or have failed somatic calling (check qc/metrics_vs_depth).",
+        "• High gene (synonymous or non-protein-affecting): usually a hypermutable or artefact-prone region, "
+        "e.g. a promoter. Low gene: can inflate dN/dS. Read the selection results of either with care.",
+    ], source=f"{source} (MUTTYPES = SNV)")
 
-    fig.text(LEFT, 0.30, "4  Mutation density vs depth", fontsize=14, weight="bold", color=TEXT)
-    ax_top = 0.27
-    ax = fig.add_axes([0.10, 0.085, 0.50, ax_top - 0.085])
-    pts = scatter_points(mutden, samples)
-    out = pts.index.isin(all_flags[all_flags].index)
-    ax.scatter(pts.x[~out], pts.y[~out], s=14, color=POINT, alpha=0.8, linewidths=0)
-    ax.scatter(pts.x[out], pts.y[out], s=32, color=OUTLIER, edgecolors="white", linewidths=0.8)
-    labels, _ = select_labels(all_values, all_flags, log=True)
-    texts = [ax.text(pts.loc[n, "x"], pts.loc[n, "y"], n, color=OUTLIER, fontsize=7.5, weight="bold")
-             for n in labels if n in pts.index]
-    place_labels(ax, texts, list(pts.x), list(pts.y))
-    if pts.empty:
-        ax.text(0.5, 0.5, "No data", transform=ax.transAxes, ha="center", color=TEXT2)
-        notes.append("No data (mutation density vs depth)")
-    ax.set_xlabel("Sequencing depth (Mb sequenced)")
-    ax.set_ylabel("Mutation density, all (per Mb)")
-    style_axes(ax)
-    draw_text_block(fig, 0.64, ax_top, 0.30, "How to read it", [
-        "One dot per sample.",
-        "Flat cloud: density does not depend on depth (good).",
-        "Rising trend: low-depth samples miss mutations.",
-        "High density only at low depth: likely noise or artefacts.",
-        "Red: outlier in 'All' (rule above).",
-        f"Source: {source}",
-    ])
+    all_values, all_flags, _ = density_panel(mutden, "all", "per_sample", samples)
+    notes += draw_scatter_section(fig, 0.30, mutden, samples, all_values, all_flags)
     return notes
 
 
@@ -756,13 +865,13 @@ def build_report(
     depth_gene: pd.Series,
     samples: list[str],
     mutden: pd.DataFrame | None,
-    run_name: str,
-    run_date: str,
+    run_info: dict,
     output: str,
     depth_prefix: str = "all_samples.exons_cons",
 ) -> dict:
     """
-    Write the summary QC PDF: depth QC on page 1, mutation density QC on page 2 when it was computed.
+    Write the summary QC PDF: run description and depth QC on page 1, mutation density QC on page 2 when it
+    was computed.
 
     Parameters
     ----------
@@ -774,10 +883,8 @@ def build_report(
         Samples of the run (``all_samples`` group).
     mutden : pandas.DataFrame or None
         Mutation density table, or None when mutation density was not computed.
-    run_name : str
-        Run name for the header and footer.
-    run_date : str
-        Run date for the header.
+    run_info : dict
+        Run description from the pipeline (see ``run_description_rows``).
     output : str
         Output PDF path.
     depth_prefix : str, optional
@@ -796,8 +903,9 @@ def build_report(
     )
     # no CreationDate, so the same inputs give the same file
     with plt.rc_context(RC), PdfPages(output, metadata={"CreationDate": None}) as pdf:
-        fig = new_page(run_name, run_date, "1  Samples and genes", 1, n_pages)
-        notes, bottom = draw_depth_page(fig, depth_sample, depth_gene, samples, depth_sources, rng)
+        fig = new_page(run_info, "1  Run description", 1, n_pages)
+        y = draw_run_description(fig, run_description_rows(run_info, len(samples)), 0.893)
+        notes, bottom = draw_depth_section(fig, y - 0.035, depth_sample, depth_gene, depth_sources, rng)
         if mutden is None:
             note = "Mutation density was not computed in this run (enable `--mutationdensity` or `--omega`)."
             fig.text(LEFT, bottom - 0.03, note, fontsize=9, color=TEXT, va="top")
@@ -806,7 +914,7 @@ def build_report(
         plt.close(fig)
 
         if mutden is not None:
-            fig = new_page(run_name, run_date, "3  Mutation density QC", 2, n_pages)
+            fig = new_page(run_info, "3  Mutation density QC", 2, n_pages)
             notes += draw_density_page(fig, mutden, samples, list(depth_gene.index), rng)
             pdf.savefig(fig)
             plt.close(fig)
@@ -822,16 +930,15 @@ def build_report(
               help="all_mutdensities.tsv; omit it when mutation density was not computed")
 @click.option("--groups", required=True, type=click.Path(exists=True),
               help="Groups JSON file; its all_samples key gives the sample list")
-@click.option("--run-name", required=True, type=str, help="Run name shown in the header and footer")
-@click.option("--run-date", required=True, type=str, help="Run date shown in the header")
+@click.option("--run-info", required=True, type=click.Path(exists=True),
+              help="Run description JSON written by the pipeline")
 @click.option("--output", default="summary_QC.pdf", show_default=True, type=click.Path(), help="Output PDF path")
 def main(
     depth_per_sample: str,
     depth_per_gene: str,
     mutdensities: str | None,
     groups: str,
-    run_name: str,
-    run_date: str,
+    run_info: str,
     output: str,
 ) -> None:
     """
@@ -842,8 +949,7 @@ def main(
         read_depth(depth_per_gene, "GENE", "MEAN_GENE_DEPTH"),
         read_samples(groups),
         read_mutdensities(mutdensities) if mutdensities else None,
-        run_name,
-        run_date,
+        read_run_info(run_info),
         output,
         depth_prefix=Path(depth_per_sample).name.removesuffix(".avgdepth_per_sample.tsv"),
     )
