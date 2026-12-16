@@ -12,19 +12,19 @@ This summary QC includes as of now:
 Command-line Arguments
 ----------------------
 depth-per-sample : str
-    Path to the ``<prefix>.avgdepth_per_sample.tsv`` depth summary (columns ``SAMPLE_ID``, ``avg_depth_sample``).
+    Path to the `<prefix>.avgdepth_per_sample.tsv` depth summary (columns `SAMPLE_ID`, `avg_depth_sample`).
 depth-per-gene : str
-    Path to the ``<prefix>.avgdepth_per_gene.tsv`` depth summary (columns ``GENE``, ``MEAN_GENE_DEPTH``).
+    Path to the `<prefix>.avgdepth_per_gene.tsv` depth summary (columns `GENE`, `MEAN_GENE_DEPTH`).
 mutdensities : str, optional
-    Path to ``all_mutdensities.tsv``. Omit it when mutation density was not computed: the report then has one page.
+    Path to `all_mutdensities.tsv`. Omit it when mutation density was not computed: the report then has one page.
 groups : str
-    Path to the groups JSON file; its ``all_samples`` key gives the sample list.
+    Path to the groups JSON file; its `all_samples` key gives the sample list.
 run-info : str
-    Path to the run description JSON written by the pipeline (``summaryQcRunInfo`` in
-    ``subworkflows/local/utils_nfcore_deepcsa``): pipeline version, Nextflow version, profile, run date
-    and all pipeline params under ``params``.
+    Path to the run description JSON written by the pipeline (`summaryQcRunInfo` in
+    `subworkflows/local/utils_nfcore_deepcsa`): pipeline version, Nextflow version, profile, run date
+    and all pipeline params under `params`.
 output : str
-    Output PDF path (default: ``summary_QC.pdf``).
+    Output PDF path (default: `summary_QC.pdf`).
 
 Authors
 -------
@@ -126,12 +126,12 @@ def read_samples(groups_json: str) -> list[str]:
     Parameters
     ----------
     groups_json : str
-        Path to the groups JSON file (``all_groups.json``).
+        Path to the groups JSON file (`all_groups.json`).
 
     Returns
     -------
     list of str
-        Sample names of the ``all_samples`` group, as strings.
+        Sample names of the `all_samples` group, as strings.
     """
     with open(groups_json) as f:
         return [str(s) for s in json.load(f)["all_samples"]]
@@ -144,12 +144,12 @@ def read_run_info(path: str) -> dict:
     Parameters
     ----------
     path : str
-        Path to ``run_info.json``.
+        Path to `run_info.json`.
 
     Returns
     -------
     dict
-        Run description; see ``run_description_rows`` for the keys used.
+        Run description; see `run_description_rows` for the keys used.
     """
     with open(path) as f:
         return json.load(f)
@@ -162,12 +162,12 @@ def read_mutdensities(path: str) -> pd.DataFrame:
     Parameters
     ----------
     path : str
-        Path to ``all_mutdensities.tsv``.
+        Path to `all_mutdensities.tsv`.
 
     Returns
     -------
     pandas.DataFrame
-        Mutation density table with ``SAMPLE_ID`` and ``GENE`` read as strings.
+        Mutation density table with `SAMPLE_ID` and `GENE` read as strings.
     """
     return pd.read_csv(
         path, sep="\t", dtype={"SAMPLE_ID": str, "GENE": str}, keep_default_na=False
@@ -219,7 +219,7 @@ def density_panel(
     values : pandas.Series
         Non-zero densities (per Mb) indexed by sample or gene.
     flags : pandas.Series
-        Boolean outlier flags (``|zscore| > ZSCORE_THRESHOLD``) on the same index as ``values``.
+        Boolean outlier flags (`|zscore| > ZSCORE_THRESHOLD`) on the same index as `values`.
     zero_ids : list of str
         Samples or genes with density 0, left out of the rule (log10 of 0 is undefined) and of the plot.
     """
@@ -249,18 +249,18 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
     Parameters
     ----------
     mutden : pandas.DataFrame
-        Mutation density table (``all_mutdensities.tsv``).
+        Mutation density table (`all_mutdensities.tsv`).
     samples : list of str
         Samples of the run.
 
     Returns
     -------
     pandas.DataFrame
-        Columns ``x`` (sequenced Mb, ``DEPTH / 1e6``) and ``y`` (``MUTDENSITY_MB``), indexed by sample.
+        Columns `x` (sequenced Mb, `DEPTH / 1e6`) and `y` (`MUTDENSITY_MB`), indexed by sample.
     """
     df = mutden.copy()
     df["SAMPLE_ID"] = df["SAMPLE_ID"].astype(str)
-    rows = filter_mutdensities(mutdensity_df=df, region="all", sample_name="all_samples", mode="per_sample", samples=samples)
+    rows = filter_mutdensities(mutdensity_df=df, region="all", sample_name="", mode="per_sample", samples=samples)
     return pd.DataFrame(
         {"x": (rows["DEPTH"] / 1e6).values, "y": rows["MUTDENSITY_MB"].values},
         index=rows["SAMPLE_ID"].values,
@@ -283,7 +283,7 @@ def run_description_rows(run_info: dict, n_samples: int) -> list[tuple[str, list
     Returns
     -------
     list of tuple
-        One ``(label, paragraphs)`` per row.
+        One `(label, paragraphs)` per row.
     """
     params = run_info["params"]
     if params["no_filter"]:
@@ -307,14 +307,14 @@ def select_labels(
     values: pd.Series, flags: pd.Series, cap: int = LABEL_CAP, log: bool = False
 ) -> tuple[list[str], list[str]]:
     """
-    Split the outliers into those that get a name label (the ``cap`` most extreme) and the rest.
+    Split the outliers into those that get a name label (the `cap` most extreme) and the rest.
 
     Parameters
     ----------
     values : pandas.Series
         Plotted values, indexed by sample or gene.
     flags : pandas.Series
-        Boolean outlier flags on the same index as ``values``.
+        Boolean outlier flags on the same index as `values`.
     cap : int, optional
         Maximum number of labels.
     log : bool, optional
@@ -391,20 +391,20 @@ def draw_violins(
     """
     Draw one violin per panel with a narrow box, every value as a jittered dot, and red outliers.
 
-    The ``LABEL_CAP`` name labels of the axes are shared evenly by its violins, most extreme outliers first.
+    The `LABEL_CAP` name labels of the axes are shared evenly by its violins, most extreme outliers first.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
         Axes to draw on.
     panels : list of tuple
-        One ``(tick label, values, outlier flags, colour)`` per violin.
+        One `(tick label, values, outlier flags, colour)` per violin.
     rng : numpy.random.Generator
         Generator for the horizontal jitter (seeded, so the PDF is reproducible).
     ylabel : str, optional
         Y-axis label.
     log_extremes : bool, optional
-        Rank outliers for labelling on log10 values (see ``select_labels``).
+        Rank outliers for labelling on log10 values (see `select_labels`).
 
     Returns
     -------
@@ -551,7 +551,7 @@ def draw_text_block(
     lines : list of str
         Paragraphs of the block.
     source : str, optional
-        Published path(s) holding the numbers, drawn with ``draw_source`` after the text.
+        Published path(s) holding the numbers, drawn with `draw_source` after the text.
 
     Returns
     -------
@@ -582,7 +582,7 @@ def draw_notes(
     notes : list of str
         Note lines.
     max_lines : int, optional
-        Maximum number of wrapped lines to draw. When the notes need more, the first ``max_lines - 1`` lines are
+        Maximum number of wrapped lines to draw. When the notes need more, the first `max_lines - 1` lines are
         drawn and a last line "… truncated: full list in <source>" says where the rest is.
     source : str, optional
         Published file named in the truncation line.
@@ -629,7 +629,7 @@ def new_page(run_info: dict, title: str, page: int, n_pages: int) -> Figure:
     Parameters
     ----------
     run_info : dict
-        Run description; its ``pipeline_version`` goes in the header and footer, its ``run_date`` in the header.
+        Run description; its `pipeline_version` goes in the header and footer, its `run_date` in the header.
     title : str
         Title of the first section on the page.
     page : int
@@ -753,7 +753,7 @@ def draw_scatter_page(
     fig : matplotlib.figure.Figure
         Page to draw on.
     mutden : pandas.DataFrame
-        Mutation density table (``all_mutdensities.tsv``).
+        Mutation density table (`all_mutdensities.tsv`).
     samples : list of str
         Samples of the run.
     all_values, all_flags : pandas.Series
@@ -803,7 +803,7 @@ def draw_density_page(
     fig : matplotlib.figure.Figure
         Page to draw on.
     mutden : pandas.DataFrame
-        Mutation density table (``all_mutdensities.tsv``).
+        Mutation density table (`all_mutdensities.tsv`).
     samples : list of str
         Samples of the run.
     genes : list of str
@@ -869,15 +869,15 @@ def build_report(
     Parameters
     ----------
     depth_sample : pandas.Series
-        Mean depth per sample (``avg_depth_sample``), indexed by sample.
+        Mean depth per sample (`avg_depth_sample`), indexed by sample.
     depth_gene : pandas.Series
-        Mean depth per gene (``MEAN_GENE_DEPTH``), indexed by gene.
+        Mean depth per gene (`MEAN_GENE_DEPTH`), indexed by gene.
     samples : list of str
-        Samples of the run (``all_samples`` group).
+        Samples of the run (`all_samples` group).
     mutden : pandas.DataFrame or None
         Mutation density table, or None when mutation density was not computed.
     run_info : dict
-        Run description from the pipeline (see ``run_description_rows``).
+        Run description from the pipeline (see `run_description_rows`).
     output : str
         Output PDF path.
     depth_prefix : str, optional
@@ -886,7 +886,7 @@ def build_report(
     Returns
     -------
     dict
-        ``{"pages": int, "notes": list of str}``: number of pages written and every note line drawn under a plot.
+        `{"pages": int, "notes": list of str}`: number of pages written and every note line drawn under a plot.
     """
     rng = np.random.default_rng(0)
     n_pages = 1 if mutden is None else 3
