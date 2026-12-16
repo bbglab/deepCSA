@@ -778,8 +778,8 @@ def draw_scatter_page(
     if pts.empty:
         ax.text(0.5, 0.5, "No data", transform=ax.transAxes, ha="center", color=TEXT2)
         notes.append("No data (mutation density vs depth)")
-    ax.set_xlabel("Sequencing depth (Mb sequenced)")
-    ax.set_ylabel("Mutation density, all (per Mb)")
+    ax.set_xlabel("Sequenced bases (Mb)")
+    ax.set_ylabel("Mutation density, All (per Mb)")
     style_axes(ax)
     draw_text_block(fig, LEFT, 0.44, RIGHT - LEFT, "How to read it", [
         "One dot per sample.",
