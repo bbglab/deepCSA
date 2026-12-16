@@ -3,6 +3,7 @@
 include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc      } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { methodsDescriptionText    } from '../subworkflows/local/utils_nfcore_deepcsa'
+include { summaryQcRunInfo          } from '../subworkflows/local/utils_nfcore_deepcsa'
 
 
 /*
@@ -661,8 +662,7 @@ workflow DEEPCSA {
                 all_mutdensities_file.ifEmpty(file("${projectDir}/assets/placeholder_no_file.tsv", checkIfExists: true)).first(),
                 run_mutdensity,
                 TABLE2GROUP.out.json_allgroups.first(),
-                workflow.runName,
-                workflow.start.format('yyyy-MM-dd')
+                channel.of(summaryQcRunInfo()).collectFile(name: 'run_info.json').first()
                 )
 
     if (params.omega || params.oncodrive3d || params.oncodrivefml || params.indels || run_mutdensity) {

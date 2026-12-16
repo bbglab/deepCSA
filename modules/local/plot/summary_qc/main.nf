@@ -9,8 +9,7 @@ process SUMMARY_QC {
     path (mutdensities)
     val (has_mutdensities)
     path (groups_json)
-    val (run_name)
-    val (run_date)
+    path (run_info)
 
     output:
     path "summary_QC.pdf"   , emit: pdf
@@ -25,8 +24,7 @@ process SUMMARY_QC {
                 --depth-per-gene ${depth_per_gene} \\
                 ${mutdensities_arg} \\
                 --groups ${groups_json} \\
-                --run-name "${run_name}" \\
-                --run-date "${run_date}" \\
+                --run-info ${run_info} \\
                 --output summary_QC.pdf
 
     cat <<-END_VERSIONS > versions.yml

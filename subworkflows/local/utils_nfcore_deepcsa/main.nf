@@ -15,6 +15,7 @@ include { completionEmail           } from '../../nf-core/utils_nfcore_pipeline'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
 include { imNotification            } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
+include { getWorkflowVersion        } from '../../nf-core/utils_nfcore_pipeline'
 
 /*
 ========================================================================================
@@ -171,6 +172,22 @@ def methodsDescriptionText(mqc_methods_yaml) {
     return description_html.toString()
 }
 
+
+
+//
+// Run description for the summary QC report (qc/summary_QC.pdf), as a JSON string:
+// run metadata plus all params (the report picks what it shows)
+//
+def summaryQcRunInfo() {
+    def info = [
+        pipeline_version : getWorkflowVersion(),
+        nextflow_version : nextflow.version.toString(),
+        profile          : workflow.profile,
+        run_date         : workflow.start.format('yyyy-MM-dd'),
+        params           : params,
+    ]
+    return groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(info))
+}
 
 
 def logo(monochrome_logs) {
