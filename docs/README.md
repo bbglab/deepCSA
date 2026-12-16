@@ -18,3 +18,7 @@ The bbglab/deepCSA documentation is split into the following pages:
   - Where the test data lives, what it contains, and how it is consumed by the nf-test suite.
 - [Issue resolution](issue_resolution.md)
   - Known issues encountered during development and how they were resolved.
+- [Panel building: memory and chromosome filtering](panel_memory.md)
+  - Why the panel scripts read their inputs in chunks instead of using
+    `polars.read_csv_batched`, the measurements behind that decision, and where
+    chromosome filtering is applied.

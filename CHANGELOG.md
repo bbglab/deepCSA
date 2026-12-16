@@ -20,6 +20,13 @@ Initial release of bbglab/deepCSA, created with the [nf-core](https://nf-co.re/)
 
 ### `Fixed`
 
+- **Panel building no longer runs out of memory on large panels.** `create_panel_versions.py` and `create_consensus_panel.py` now read their inputs in fixed-size chunks instead of relying on `polars.read_csv_batched`, which materialises the whole file before yielding the first batch (so `batch_size` never bounded memory). A 14 GB panel that previously failed with `OSError: Cannot allocate memory` now completes at ~370 MB peak RSS. See [docs/panel_memory.md](docs/panel_memory.md) for the measurements and the reasoning behind the approach.
+- **`failing_consensus.{version}.tsv` now reports the real per-sample failure counts.** The running totals were being overwritten by each chunk (`dict.update`) instead of accumulated, so only the last chunk's failures survived — and when that chunk had none, the file was not written at all.
+- **Chromosome filtering is now applied consistently to custom depths tables.** `FILTERDEPTHS` mirrors the `COMPUTEDEPTHS` filtering chain (chrM removal, canonical-chromosome filter, `chr` prefix normalisation) and runs unconditionally, so a user-supplied depths table reaches the consensus panel in the same shape as a computed one.
+- **`remove_chrM` is now honoured when building the captured panel.** `CREATECAPTUREDPANELS` forwards `--remove_chrM` to `create_panel_versions.py`; previously the flag was accepted but never passed through.
+- **Consensus panel merge no longer stalls on non-lexicographic chromosome order.** The merge cutoff and the within-batch sort now use a natural chromosome rank (chr1..chr22, chrX, chrY, chrM) instead of string comparison, where `chr10` sorts before `chr9`.
+- **`SORTPANEL` no longer fills `/tmp`.** The sort temporary directory is now set explicitly.
+
 ### `Dependencies`
 
 ### `Deprecated`

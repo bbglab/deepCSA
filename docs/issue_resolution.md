@@ -9,8 +9,8 @@ This document provides an overview of the issues identified during the developme
 1. [BedTools merge: 0-len interval wrongly merged](#issue-1)
 2. [Addition of pseudocount to fill the mutational profile](#issue-2)
 3. [Incomplete coverage of subgenic element raises error in expanded panel building](#issue-3)
-4. [Issue 4: Description of the issue](#issue-4)
-5. ...
+4. [CDKN2A missing in dNdScv covariates file](#issue-4)
+5. [Panel building runs out of memory on large panels](#issue-5)
 
 ## 1. BedTools merge: 0-len interval wrongly merged  <a name="issue-1"></a>
 
@@ -120,20 +120,53 @@ When trying to match CDKN2A to the gene names in the dNdScv covariates file it i
 
 What we did in this PR is to rename the row of `CDKN2A.p16INK4a` in the covariates file to CDKN2A and we removed the row for `CDKN2A.p14arf` this way we avoid the ambiguity, but at the expenses of losing information from these second protein version of CDKN2A.
 
-## 5. Issue 5: Description of the issue <a name="issue-5"></a>
+## 5. Panel building runs out of memory on large panels <a name="issue-5"></a>
 
-Description of the issue, including its impact and context.
+`create_panel_versions.py` and `create_consensus_panel.py` streamed their inputs
+with `polars.read_csv_batched(path, batch_size=N)`, on the assumption that
+`batch_size` bounded peak memory. It does not: `read_csv_batched` materialises
+the **entire** file before yielding the first batch. A 14 GB panel therefore
+failed with `OSError: Cannot allocate memory (os error 12)` inside
+`polars/io/csv/batched_reader.py`, before any batch was returned.
+
+Two related traps were found while investigating:
+
+- `pl.read_csv(path, n_rows=0)` — used to read just the header of the depths
+  table — also materialises the whole file.
+- `skip_rows` / `n_rows` re-reads from byte 0 on every call, making a chunked
+  loop O(n²).
+
+The underlying memory growth is the jemalloc arena-retention issue tracked in
+[pola-rs/polars#22871](https://github.com/pola-rs/polars/issues/22871), fixed in
+Polars `1.41.2`. Because jemalloc is statically linked into `polars.abi3.so`
+with its symbols stripped, `malloc_trim(0)` cannot reach it and
+`pl.release_unused_memory()` does not exist in the pinned version.
 
 ### Processes affected:
-- `<PROCESSNAME>`
 
+- `CREATECAPTUREDPANELS`
+- `CREATECONSENSUSPANELS*`
 
 ### GitHub tracking
 
-- **GitHub Issue:** [Link to GitHub Issue](link_to_issue)
-- **GitHub PR (Resolution):** [Link to GitHub PR](link_to_pr)
+- **GitHub Issue:** [pola-rs/polars#22871](https://github.com/pola-rs/polars/issues/22871)
+- **GitHub PR (Resolution):** [pola-rs/polars#27797](https://github.com/pola-rs/polars/pull/27797)
 
 ### Resolution <a name="resolution"></a>
+
+Both scripts now read their inputs in fixed-size chunks: a plain Python
+`readline()` loop feeding `pl.read_csv(io.StringIO(header + chunk))` per chunk,
+with an explicit schema so `POS` stays `Int64`. Peak RSS stays flat at
+130–140 MB across 224M rows, and a 14 GB panel completes at ~370 MB under an
+8 GB `ulimit -v` cap. The header is read with a single `readline()` instead of
+`pl.read_csv(..., n_rows=0)`.
+
+`scan_csv` + `sink_csv` was tried and rejected: it is genuinely lazy but
+re-scans the file once per output version (6 passes for the panel versions),
+using 1535 MB on a 442 MB input — worse than the original.
+
+Full measurements and the rejected alternatives are in
+[panel_memory.md](panel_memory.md).
 
 ## Conclusion
 

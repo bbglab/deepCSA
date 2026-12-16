@@ -151,6 +151,48 @@ L=\hat\alpha\sum_i P_{c(i)}\cdot D_i = \hat\alpha\sum_c \left( P_c\cdot \sum_{i\
 
 Defining the mutation density as $m/L$, according to the preceding explanation, the units in which the readout is expressed are the following: mutations / Mb sequenced.
 
+## Panel building
+
+The panel steps (`CREATECAPTUREDPANELS`, `CREATECONSENSUSPANELS*`) build the set
+of genomic positions that are well covered across the cohort. Two design
+decisions are worth knowing about.
+
+### Chromosome filtering
+
+Chromosome filtering is applied **once, at the edges of the pipeline**, so that
+every downstream step sees inputs in the same shape:
+
+| Rule | Applied in |
+|---|---|
+| Canonical chromosomes only (`chr1`–`chr22`, `chrX`, `chrY`, `chrM`) | `create_panel_versions.py` (panel side); `COMPUTEDEPTHS` and `FILTERDEPTHS` (depths side) |
+| `chr` prefix normalisation | `COMPUTEDEPTHS` and `FILTERDEPTHS` |
+| chrM removal (`--remove_chrM`) | `create_panel_versions.py` via `CREATECAPTUREDPANELS`; the depths steps |
+
+`create_consensus_panel.py` deliberately does **not** filter chromosomes: it
+consumes inputs that are already filtered, so the check would be redundant.
+
+`FILTERDEPTHS` mirrors the `COMPUTEDEPTHS` filtering chain and runs
+unconditionally, so a user-supplied depths table (`--use_custom_depths`) reaches
+the consensus panel with the same chromosome names and contig set as a computed
+one. Without this, a custom table could carry un-normalised names or
+non-canonical contigs and break the merge.
+
+### Natural chromosome ordering
+
+The consensus merge compares positions from two independently sorted streams to
+decide where to cut. That comparison uses a **natural** chromosome rank
+(`chr1`..`chr22` → 1..22, `chrX` → 23, `chrY` → 24, `chrM`/`chrMT` → 25,
+unrecognised → 1000), not string ordering — under string ordering `chr10` sorts
+before `chr9`, which puts the cutoff on the wrong side of the lagging tail and
+stalls the merge when the two files skip different chromosomes.
+
+### Memory
+
+Both panel scripts read their inputs in fixed-size chunks rather than with
+`polars.read_csv_batched`, which materialises the whole file before yielding the
+first batch. See [panel_memory.md](panel_memory.md) for the measurements and the
+alternatives that were rejected.
+
 ## Omega
 
 For more explanations on omega go to the [corresponding repo](https://github.com/bbglab/omega).
