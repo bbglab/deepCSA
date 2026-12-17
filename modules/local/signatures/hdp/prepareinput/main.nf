@@ -19,9 +19,10 @@ process PREPARE_INPUT {
     script:
     def prefix = task.ext.prefix ?: ""
     prefix = "${meta.id}${prefix}"
-    def features = task.ext.features_groups ? "\'TRUE\'" : "\'FALSE\'"
     def features_groups_list = task.ext.features_groups ?: ""
-    def separator = task.ext.features_separator == 'comma' ? ',' : task.ext.features_separator  == 'tab' ? "\\t" : "\\t"
+    def unique_identifier = task.ext.features_unique_identifier ?: ""
+    def separator = task.ext.features_separator == 'comma' ? ',' : task.ext.features_separator == 'tab' ? "\\t" : "\\t"
+    def use_features = (task.ext.features_groups && unique_identifier) ? "\'TRUE\'" : "\'FALSE\'"
     """
     # First, create an R script
     cat <<EOF > process_data.R
@@ -45,15 +46,22 @@ process PREPARE_INPUT {
     data = data[,c(1, 1)]
     data <- data[-c(1),]
     colnames(data) <- c("sample", "individual")
-    if (${features} != 'FALSE') {
+    if (${use_features} != 'FALSE') {
         features_table = read.table("${features_groups_file}", header = TRUE, sep = "${separator}", check.names = FALSE)
         features_cols = trimws(unlist(strsplit("${features_groups_list}", ",")))
+        features_cols = gsub('"', '', features_cols)
         features_cols = features_cols[features_cols %in% colnames(features_table)]
+        print(features_cols)
         if (length(features_cols) > 0) {
             categorical_features = features_table[, features_cols, drop = FALSE]
             categorical_features[] = lapply(categorical_features, as.character)
-            categorical_features\\\$sample = features_table[, "${task.ext.features_unique_identifier}"]
-            data = merge(data, categorical_features, by.x = "sample", by.y = "sample", all.x = TRUE)
+            categorical_features\\\$sample = features_table[, "${unique_identifier}"]
+
+            # Merge and re-align to the original sample order.
+            merged = merge(data, categorical_features, by.x = "sample", by.y = "sample", all.x = TRUE)
+            data = merged[match(data\\\$sample, merged\\\$sample), , drop = FALSE]
+        } else {
+            data\\\$group = "L"
         }
     } else {
         data\\\$group = "L"
