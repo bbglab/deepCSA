@@ -75,26 +75,26 @@ HOTSPOT_COLUMN = "HOTSPOT_NAME"
 
 
 def _output_name(prefix, suffix):
-    """Build an output filename from the ``--output-prefix`` value and a suffix."""
+    """Build an output filename from the `--output-prefix` value and a suffix."""
     return f"{prefix}.{suffix}" if prefix else suffix
 
 
 def _existing_columns(df, columns):
-    """Return the subset of ``columns`` that are actually present in ``df``."""
+    """Return the subset of `columns` that are actually present in `df`."""
     return [column for column in columns if column in df.columns]
 
 
 def _write_table(df, filename):
-    """Write ``df`` as a TSV file in the current working directory."""
+    """Write `df` as a TSV file in the current working directory."""
     df.to_csv(filename, sep="\t", index=False)
     LOG.info("Written %s (%d rows)", filename, len(df))
 
 
 def _save_figure(fig, target):
     """
-    Save ``fig`` and close it.
+    Save `fig` and close it.
 
-    ``target`` can be either a filename (the figure is written as a PDF in the current
+    `target` can be either a filename (the figure is written as a PDF in the current
     working directory) or a :class:`matplotlib.backends.backend_pdf.PdfPages` object
     (the figure is appended as a new page).
     """
@@ -115,9 +115,9 @@ def data_loading(maf_path, somatic_maf_path):
     Parameters
     ----------
     maf_path : str
-        Path to the pre-filter MAF (``all_samples.filtered.tsv.gz``).
+        Path to the pre-filter MAF (`all_samples.filtered.tsv.gz`).
     somatic_maf_path : str
-        Path to the post-filter somatic MAF (``all_samples.somatic.mutations.tsv``).
+        Path to the post-filter somatic MAF (`all_samples.somatic.mutations.tsv`).
 
     Returns
     -------
@@ -137,12 +137,12 @@ def prepare_pre_filter(maf_df):
     """
     Prepare the pre-filter dataframe.
 
-    Mutations outside the consensus panel (``FILTER.not_covered``) are removed first,
+    Mutations outside the consensus panel (`FILTER.not_covered`) are removed first,
     so that the pre/post comparison only accounts for the filtering criteria and not
     for the panel design. Two helper columns are added:
 
-    * ``MUT``: the nucleotide change (e.g. ``A>C``) extracted from ``CONTEXT_MUT``.
-    * ``VAF_AM-VAF``: the difference between the two VAF estimates.
+    * `MUT`: the nucleotide change (e.g. `A>C`) extracted from `CONTEXT_MUT`.
+    * `VAF_AM-VAF`: the difference between the two VAF estimates.
 
     Parameters
     ----------
@@ -184,16 +184,16 @@ def panel_impact(maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
     maf_df : pandas.DataFrame
         The raw pre-filter MAF.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Outputs
     -------
-    ``<prefix>.panel_impact.tsv``
+    `<prefix>.panel_impact.tsv`
         Counts of covered / not covered mutations.
-    ``<prefix>.panel_impact.pdf``
+    `<prefix>.panel_impact.pdf`
         Pie chart of the covered / not covered proportions.
-    ``<prefix>.not_covered.hotspots.tsv``
-        Hotspot mutations outside the consensus panel (only when ``HOTSPOT_NAME`` is available).
+    `<prefix>.not_covered.hotspots.tsv`
+        Hotspot mutations outside the consensus panel (only when `HOTSPOT_NAME` is available).
     """
     if NOT_COVERED_COLUMN not in maf_df.columns:
         LOG.warning("Skipping the panel impact analysis: %s not found", NOT_COVERED_COLUMN)
@@ -231,11 +231,11 @@ def pre_post_overlap(maf_df, somatic_maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
     """
     Compute the overlap between the pre-filter and the post-filter mutations.
 
-    A mutation is identified by the ``(SAMPLE_ID, MUT_ID)`` pair. Each pair is labelled
-    as ``pre-filter`` and/or ``post-filter``, and its ``status`` is:
+    A mutation is identified by the `(SAMPLE_ID, MUT_ID)` pair. Each pair is labelled
+    as `pre-filter` and/or `post-filter`, and its `status` is:
 
-    * ``pass``: present in both the pre-filter and the post-filter sets.
-    * ``filtered``: present only in the pre-filter set.
+    * `pass`: present in both the pre-filter and the post-filter sets.
+    * `filtered`: present only in the pre-filter set.
 
     Parameters
     ----------
@@ -244,13 +244,13 @@ def pre_post_overlap(maf_df, somatic_maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
     somatic_maf_df : pandas.DataFrame
         The post-filter somatic MAF.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
     tuple of pandas.DataFrame
-        ``(overlap_df, mutation_status_df)`` where ``overlap_df`` has one row per
-        ``(SAMPLE_ID, MUT_ID)`` pair and ``mutation_status_df`` has one row per ``MUT_ID``
+        `(overlap_df, mutation_status_df)` where `overlap_df` has one row per
+        `(SAMPLE_ID, MUT_ID)` pair and `mutation_status_df` has one row per `MUT_ID`
         with the comma-joined statuses observed across samples.
     """
     pre = maf_df[["SAMPLE_ID", "MUT_ID"]].copy()
@@ -296,21 +296,21 @@ def inconsistent_filtering(overlap_df, mutation_status_df, maf_df, filter_list, 
     """
     Report the mutations that are filtered out in some samples but kept in others.
 
-    A mutation is inconsistent when its ``status`` across samples is ``filtered,pass``.
+    A mutation is inconsistent when its `status` across samples is `filtered,pass`.
     For those mutations the function also reports which filter criteria flagged them.
 
     Parameters
     ----------
     overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``(SAMPLE_ID, MUT_ID)``).
+        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
     mutation_status_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``MUT_ID``).
+        Output of :func:`pre_post_overlap` (one row per `MUT_ID`).
     maf_df : pandas.DataFrame
-        The pre-filter MAF, used to retrieve the mutation details and the ``FILTER.*`` flags.
+        The pre-filter MAF, used to retrieve the mutation details and the `FILTER.*` flags.
     filter_list : list of str
-        The filter criteria, in the order given by ``--filters`` / ``--somatic-filters``.
+        The filter criteria, in the order given by `--filters` / `--somatic-filters`.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -364,9 +364,9 @@ def counts_per_sample(overlap_df, prefix=DEFAULT_OUTPUT_PREFIX):
     Parameters
     ----------
     overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``(SAMPLE_ID, MUT_ID)``).
+        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -396,11 +396,11 @@ def counts_per_gene(overlap_df, maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
     Parameters
     ----------
     overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``(SAMPLE_ID, MUT_ID)``).
+        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
     maf_df : pandas.DataFrame
         The pre-filter MAF, used to map each mutation to its gene.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -435,17 +435,17 @@ def filtered_hotspots(overlap_df, maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
     """
     Report the hotspot mutations that are filtered out.
 
-    Only runs when the ``HOTSPOT_NAME`` column is available, i.e. when the hotspot
-    annotation was requested (``--hotspots-annotation``).
+    Only runs when the `HOTSPOT_NAME` column is available, i.e. when the hotspot
+    annotation was requested (`--hotspots-annotation`).
 
     Parameters
     ----------
     overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``(SAMPLE_ID, MUT_ID)``).
+        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
     maf_df : pandas.DataFrame
         The pre-filter MAF, used to retrieve the hotspot annotation.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -478,7 +478,7 @@ def filtered_hotspots(overlap_df, maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
 
 
 def _flag_columns(maf_df, filter_list):
-    """Return the ``FILTER.<criterion>`` columns present in ``maf_df``, in ``filter_list`` order."""
+    """Return the `FILTER.<criterion>` columns present in `maf_df`, in `filter_list` order."""
     return [f"FILTER.{criterion}" for criterion in filter_list if f"FILTER.{criterion}" in maf_df.columns]
 
 
@@ -486,8 +486,8 @@ def sequential_filter_attrition(maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFI
     """
     Report how many mutations each filter criterion removes, applied in order.
 
-    The criteria are applied sequentially in the order given by ``--filters`` and
-    ``--somatic-filters``: a mutation removed by an earlier criterion is not counted
+    The criteria are applied sequentially in the order given by `--filters` and
+    `--somatic-filters`: a mutation removed by an earlier criterion is not counted
     again for a later one.
 
     Parameters
@@ -497,7 +497,7 @@ def sequential_filter_attrition(maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFI
     filter_list : list of str
         The filter criteria, in the order they are applied.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -560,7 +560,7 @@ def criteria_overlap(maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFIX):
     filter_list : list of str
         The filter criteria, in the order they are applied.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
 
     Returns
     -------
@@ -622,19 +622,19 @@ def plot_vaf_distortion(maf_df, title, target, distortion_threshold=3):
 
     Three panels are produced:
 
-    1. ``VAF`` vs ``VAF_AM`` on a log-log scale, with the identity line and the
-       ``distortion_threshold`` fold-change boundaries.
-    2. Violin + strip plot of ``log_VAF_distortion`` per trinucleotide context.
-    3. Box + strip plot of ``VAF_AM-VAF`` per trinucleotide context.
+    1. `VAF` vs `VAF_AM` on a log-log scale, with the identity line and the
+       `distortion_threshold` fold-change boundaries.
+    2. Violin + strip plot of `log_VAF_distortion` per trinucleotide context.
+    3. Box + strip plot of `VAF_AM-VAF` per trinucleotide context.
 
     Parameters
     ----------
     maf_df : pandas.DataFrame
-        The mutations to plot. Must contain ``VAF`` and ``VAF_AM``.
+        The mutations to plot. Must contain `VAF` and `VAF_AM`.
     title : str
         Title of the figure.
     target : str or PdfPages
-        Either the path of the PDF file to write, or a ``PdfPages`` object to append a page to.
+        Either the path of the PDF file to write, or a `PdfPages` object to append a page to.
     distortion_threshold : float, optional
         Fold-change used to draw the distortion boundaries, by default 3.
     """
@@ -748,20 +748,20 @@ def vaf_distortion_analysis(overlap_df, maf_df, filter_list, prefix=DEFAULT_OUTP
 
     Two figures are produced:
 
-    * ``<prefix>.vaf_distortion.filtered.pdf``: all the mutations removed by the filtering.
-    * ``<prefix>.vaf_distortion.per_criterion.pdf``: one page per filter criterion, showing
+    * `<prefix>.vaf_distortion.filtered.pdf`: all the mutations removed by the filtering.
+    * `<prefix>.vaf_distortion.per_criterion.pdf`: one page per filter criterion, showing
       the mutations that criterion removed.
 
     Parameters
     ----------
     overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per ``(SAMPLE_ID, MUT_ID)``).
+        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
     maf_df : pandas.DataFrame
         The pre-filter MAF, used to retrieve the VAF values.
     filter_list : list of str
         The filter criteria, in the order they are applied.
     prefix : str, optional
-        Prefix of the output files, by default ``prepost``.
+        Prefix of the output files, by default `prepost`.
     """
     detail_columns = _existing_columns(maf_df, ["SAMPLE_ID", "MUT_ID", "CONTEXT_MUT", "VAF", "VAF_AM"])
     if not {"SAMPLE_ID", "MUT_ID", "VAF", "VAF_AM"}.issubset(detail_columns):
