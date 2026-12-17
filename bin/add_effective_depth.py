@@ -36,6 +36,7 @@ def main(all_samples_file, mutations_file, output_file, percentile):
         f"({cap:g}) to {output_file}"
     )
 
+# TODO add a comparison or representation on how different they are
 
 if __name__ == "__main__":
     main()

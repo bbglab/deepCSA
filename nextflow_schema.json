@@ -434,7 +434,7 @@
                     "type": "boolean",
                     "description": "Do you want to run positive selection metrics with non-protein affecting mutational profile?",
                     "fa_icon": "fas fa-book",
-                    "hidden" : true,
+                    "hidden": true,
                     "help_text": "Do you want to run positive selection metrics with non-protein affecting mutational profile?"
                 },
                 "dnds": {
@@ -608,7 +608,7 @@
                 },
                 "profile_expanded": {
                     "type": "boolean",
-                    "description": "Do you want to compute the mutational profile counting each mutation weighted by its ALT_DEPTH (expanded) instead of counting each mutation only once (unique)?",
+                    "description": "Do you want to compute the mutational profile counting each mutation weighted by its EFFECTIVE_ALT_DEPTH (expanded) instead of counting each mutation only once (unique)?",
                     "fa_icon": "fas fa-book"
                 }
             }
