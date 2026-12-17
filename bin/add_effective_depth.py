@@ -27,6 +27,7 @@ def main(all_samples_file, mutations_file, output_file, percentile):
         f"Added EFFECTIVE_ALT_DEPTH using the {percentile:.3%} ALT_DEPTH percentile " f"({cap:g}) to {output_file}"
     )
 
+# TODO add a comparison or representation on how different they are
 
 if __name__ == "__main__":
     main()

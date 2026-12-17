@@ -76,6 +76,9 @@ workflow OMEGA_ANALYSIS{
     .set{ preprocess_n_depths }
 
     if (params.omega_covariates && suffix == "") {
+        if (!params.omega_covariates_cov_file) {
+            error "ERROR: '--omega_covariates' requires '--omega_covariates_cov_file' to be specified."
+        }
         omega_covariates_file = channel.fromPath(params.omega_covariates_cov_file, checkIfExists: true).first()
 
         PREPROCESSING.out.mutabs_n_mutations_tsv.map { it -> it[1] }.collect().set { omega_covariates_mutability_tables }

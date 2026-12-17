@@ -104,7 +104,7 @@ workflow MUTATION_PREPROCESSING {
     WRITEMAF(FILTERBATCH.out.cohort_maf, all_groups)
     
     // Create the mask matrix used to mask positions in the depths
-    CREATEMASKMATRIX(WRITEMAF.out.sample_flagged_beds)
+    CREATEMASKMATRIX(WRITEMAF.out.sample_flagged_beds, WRITEMAF.out.cohort_flagged_bed)
 
     // Here we flatten the output of the WRITEMAF module to have a channel where each item is a sample-maf pair
     WRITEMAF.out.mafs.flatten().map{ it -> [ [id : it.name.tokenize('.')[0]] , it]  }.set{ named_mafs }

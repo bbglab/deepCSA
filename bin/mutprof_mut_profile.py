@@ -43,8 +43,8 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
             Mutational profile per sample, possibility to add pseudocounts to prevent some probabilities from being 0
     """
 
-    if method not in ["unique", "multiple"]:
-        print("a")
+    if method not in ['unique', 'multiple']:
+        print('Invalid method provided')
         exit(1)
 
     # Load your MAF DataFrame (raw_annotated_maf)
@@ -53,11 +53,8 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
     # create the matrix in the desired order
     empty_matrix = pd.DataFrame(index=contexts_formatted)
 
-    if method == "unique":
-        # make sure to count each mutation only once (avoid annotation issues)
-        annotated_minimal_maf = (
-            annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]].drop_duplicates().reset_index(drop=True)
-        )
+    if method == 'unique':
+        annotated_minimal_maf = annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]].drop_duplicates().reset_index(drop = True)
         annotated_minimal_maf.columns = ["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]
 
         # count the mutations per sample and per context

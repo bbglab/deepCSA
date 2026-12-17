@@ -41,7 +41,11 @@ process PLOT_SATURATION_PROPORTIONS {
     def prefix = task.ext.prefix ?: ""
     prefix = "${meta.id}${prefix}"
     """
-    touch ${prefix}.pdf
+    mkdir ${prefix}.plots
+    touch ${prefix}.plots/saturation_genes.pdf
+    touch ${prefix}.plots/saturation_genes_byfreq.pdf
+    touch ${prefix}.plots/proportion_of_mutated.protein_position.tsv.gz
+    touch ${prefix}.plots/proportion_of_mutated.protein_position.by_freq.tsv.gz
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

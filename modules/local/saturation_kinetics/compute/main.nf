@@ -41,6 +41,7 @@ process COMPUTE_SATURATION_KINETICS {
     prefix = "${meta.id}${prefix}"
     """
     touch ${prefix}.tsv
+    touch ${prefix}.pdf
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
