@@ -254,9 +254,9 @@ def calc_vaf_distance_summary(
     sample_name = df_high_depth["SAMPLE_ID"].iloc[0] if len(df_high_depth["SAMPLE_ID"].unique()) == 1 else "all_samples"
     plot_vaf_pseudocount_curve_groups(sample_name, df, df_low_depth, df_large, df_high_depth, '_AM', output_pdf)
 
-    print(f"Low depth clones: {df_low_depth.shape[0]}")
-    print(f"Large clones: {df_large.shape[0]}")
-    print(f"High depth clones: {df_high_depth.shape[0]}")
+    click.echo(f"Low depth clones: {df_low_depth.shape[0]}")
+    click.echo(f"Large clones: {df_large.shape[0]}")
+    click.echo(f"High depth clones: {df_high_depth.shape[0]}")
 
     results = []
 
@@ -434,9 +434,12 @@ def main(mutdensities, mutations, depth_sample):
         with PdfPages("vaf_pseudocount_weights_comparison.pdf") as pdf:
 
             selected_weights_dict = {}
+            # Default to the smallest non-zero weight so that the downstream calls
+            # always have a defined value, even if the selection below fails.
+            all_samples_weight = weights[1] if len(weights) > 1 else weights[0]
             try :
                 for sample in samples_list:
-                    print()
+                    click.echo()
                     sample_mutations = all_mutations_table[all_mutations_table['SAMPLE_ID'] == sample]
 
                     dist_df = calc_vaf_distance_summary(
@@ -462,13 +465,13 @@ def main(mutdensities, mutations, depth_sample):
 
                     selected_weights_dict[sample] = max_weight_below_threshold
 
-                    print(f"Sample {sample}: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
+                    click.echo(f"Sample {sample}: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
 
                     fig, ax = plot_vaf_distance_summary( dist_df, log_y=False, sample_name = sample)
                     pdf.savefig()
                     plt.close()
 
-                print()
+                click.echo()
                 dist_df = calc_vaf_distance_summary(
                     all_mutations_table,
                     weights=weights,
@@ -494,8 +497,8 @@ def main(mutdensities, mutations, depth_sample):
                     click.echo(f"Warning: No weight found for sample {sample} where mean_reldist_large_clones < 0.2. Using the smallest non-0 weight.")
                     max_weight_below_threshold = weights[1]  # or some default value
 
-                print(f"Sample all_samples: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
-                print("This weight will be used for all individual samples in the final selection of VAF_PSEUDO columns.")
+                click.echo(f"Sample all_samples: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
+                click.echo("This weight will be used for all individual samples in the final selection of VAF_PSEUDO columns.")
                 selected_weights_dict['all_samples'] = max_weight_below_threshold
                 all_samples_weight = max_weight_below_threshold
 
