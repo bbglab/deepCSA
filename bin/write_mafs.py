@@ -53,7 +53,8 @@ LOG = logging.getLogger("write_mafs")
 
 # Constants
 # Define flags that are applied for all samples equally.
-COHORT_FLAGS = ["cohort_n_rich", "cohort_n_rich_uni", "repetitive_variant", "gnomAD_SNP", "nanoseq_snp", "nanoseq_noise", "not_covered", "not_in_exons"]
+COHORT_FLAGS = ["cohort_n_rich", "cohort_n_rich_uni", "repetitive_variant", "gnomAD_SNP",
+                "nanoseq_snp", "nanoseq_noise", "not_covered", "other_sample_SNP", "low_mappability"]
 
 def create_group_mafs(maf_df: pd.DataFrame, group_name: str, samples: list[str]) -> None:
     """
@@ -128,11 +129,12 @@ def main(maf_file, groups_json, filters: str, somatic_filters: str):
     # Extract flagged regions for each sample in the group if not already done
     create_sample_flagged_bed(maf_df, list(all_samples), filter_criteria)
 
-    # Extract flagged regions to BED file (cohort-wide, applies to all samples)
+    # Extract positions flagged in at least one sample of the cohort
     LOG.info("Extracting all flagged positions to BED file.")
     extract_flagged_regions_bed(maf_df, "all_samples", filter_criteria, "all-")
 
-    # Extract flagged regions applied only for all the cohort, not sample-specific
+    # Extract positions flagged in at least one sample of the cohort (restricting to cohort-wide filters)
+    # these positions need to be removed from all the samples
     LOG.info("Extracting only cohort-wide flagged positions to BED file.")
     cohort_wide_filters = [f for f in COHORT_FLAGS if f in filter_criteria]
     extract_flagged_regions_bed(maf_df, "all_samples", cohort_wide_filters, "cohort-wide-")
