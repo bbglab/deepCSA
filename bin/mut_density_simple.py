@@ -246,5 +246,4 @@ def main(maf_path, depths_path, annot_panel_path, sample_name, panel_version):
 
 
 if __name__ == "__main__":
-
     main()

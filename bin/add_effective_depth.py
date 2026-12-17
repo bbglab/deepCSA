@@ -23,9 +23,8 @@ def main(all_samples_file, mutations_file, output_file, percentile):
 
     mutations["EFFECTIVE_ALT_DEPTH"] = pd.to_numeric(mutations["ALT_DEPTH"], errors="raise").clip(upper=cap)
     mutations.to_csv(output_file, sep="\t", header=True, index=False)
-    click.echo(
-        f"Added EFFECTIVE_ALT_DEPTH using the {percentile:.3%} ALT_DEPTH percentile " f"({cap:g}) to {output_file}"
-    )
+    click.echo(f"Added EFFECTIVE_ALT_DEPTH using the {percentile:.3%} ALT_DEPTH percentile ({cap:g}) to {output_file}")
+
 
 # TODO add a comparison or representation on how different they are
 

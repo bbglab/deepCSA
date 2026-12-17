@@ -54,8 +54,18 @@ LOG = logging.getLogger("write_mafs")
 
 # Constants
 # Define flags that are applied for all samples equally.
-COHORT_FLAGS = ["cohort_n_rich", "cohort_n_rich_uni", "repetitive_variant", "gnomAD_SNP",
-                "nanoseq_snp", "nanoseq_noise", "not_covered", "other_sample_SNP", "low_mappability"]
+COHORT_FLAGS = [
+    "cohort_n_rich",
+    "cohort_n_rich_uni",
+    "repetitive_variant",
+    "gnomAD_SNP",
+    "nanoseq_snp",
+    "nanoseq_noise",
+    "not_covered",
+    "other_sample_SNP",
+    "low_mappability",
+]
+
 
 def create_group_mafs(maf_df: pd.DataFrame, group_name: str, samples: list[str]) -> None:
     """

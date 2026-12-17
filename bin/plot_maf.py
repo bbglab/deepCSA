@@ -178,7 +178,9 @@ def plot_filter_stats(
                     fig, ax = plt.subplots(1, 1)
                     fig.set_size_inches(fig_width, fig_height)
                     plt.xticks(rotation=90)
-                    plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i+1}/{num_plots})")
+                    plt.title(
+                        f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i + 1}/{num_plots})"
+                    )
                     gp_df.plot(
                         kind="bar", stacked=True, ax=ax, color=[snv_color.get(col, "grey") for col in gp_df.columns]
                     )
@@ -190,7 +192,9 @@ def plot_filter_stats(
                     fig, ax = plt.subplots(1, 1)
                     fig.set_size_inches(fig_width, fig_height)
                     plt.xticks(rotation=90)
-                    plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i+1}/{num_plots})")
+                    plt.title(
+                        f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i + 1}/{num_plots})"
+                    )
                     # normalize stacked bars to proportions
                     gp_df_normalized = gp_df.div(gp_df.sum(axis=1), axis=0)
                     gp_df_normalized.plot(
@@ -205,7 +209,9 @@ def plot_filter_stats(
                     fig, ax = plt.subplots(1, 1)
                     fig.set_size_inches(fig_width, fig_height)
                     plt.xticks(rotation=90)
-                    plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i+1}/{num_plots})")
+                    plt.title(
+                        f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i + 1}/{num_plots})"
+                    )
                     gp_df.plot(kind="bar", stacked=True, ax=ax)
                     plt.tight_layout()
                     fig_list.append(fig)
@@ -215,7 +221,9 @@ def plot_filter_stats(
                     fig, ax = plt.subplots(1, 1)
                     fig.set_size_inches(fig_width, fig_height)
                     plt.xticks(rotation=90)
-                    plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i+1}/{num_plots})")
+                    plt.title(
+                        f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i + 1}/{num_plots})"
+                    )
                     # normalize stacked bars to proportions
                     gp_df_normalized = gp_df.div(gp_df.sum(axis=1), axis=0)
                     gp_df_normalized.plot(kind="bar", stacked=True, ax=ax)
@@ -228,7 +236,7 @@ def plot_filter_stats(
                 fig, ax = plt.subplots(1, 1)
                 fig.set_size_inches(fig_width, fig_height)
                 plt.xticks(rotation=90)
-                plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i+1}/{num_plots})")
+                plt.title(f"Plotting mutations per {x_axis_group} colored by {hue_group} (Plot {i + 1}/{num_plots})")
                 gp_df = (
                     subset_df.groupby([x_axis_group, hue_group], dropna=False)
                     .size()
@@ -447,7 +455,7 @@ def plot_mutation_counts_by_muttype(maf, count_column, per_sample=False):
             ax=ax,
         )
 
-        ax.set_xlabel(f"Mutation type")
+        ax.set_xlabel("Mutation type")
         ax.set_ylabel("Proportion of mutations")
         ax.set_title("Proportion of mutations per number of mutated reads per mutation type\n(all samples combined)")
         ax.set_xticklabels(ax.get_xticklabels(), rotation=45, fontsize=5)

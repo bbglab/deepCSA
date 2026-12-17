@@ -24,9 +24,9 @@ For more examples and description of the entire process, you can check the publi
 >
 > Ferriol Calvet*, Raquel Blanco Martinez-Illescas*, Ferran Muiños, Maria Tretiakova, Elena S. Latorre-Esteves, Jeanne Fredrickson, Maria Andrianova, Stefano Pellegrini, Axel Rosendahl Huber, Joan Enric Ramis-Zaldivar, Shuyi Charlotte An, Elana Thieme, Brendan F. Kohrn, Miguel L. Grau, Abel Gonzalez-Perez, Nuria Lopez-Bigas & Rosa Ana Risques
 >
->_Nature_ (2025) doi:[10.1038/s41586-025-09521-x](https://doi.org/10.1038/s41586-025-09521-x)
+> _Nature_ (2025) doi:[10.1038/s41586-025-09521-x](https://doi.org/10.1038/s41586-025-09521-x)
 >
-> *these authors contributed equally and the order was decided randomly
+> \*these authors contributed equally and the order was decided randomly
 
 &
 
@@ -74,15 +74,15 @@ bbglab/deepCSA was originally written by [Ferriol Calvet](https://github.com/Fer
 
 We thank the following people for their extensive assistance in the development of this pipeline:
 
-* [Raquel Blanco Martinez-Illescas](https://github.com/rblancomi)
-* [Federica Brando](https://github.com/FedericaBrando)
-* [Ferran Muiños](https://github.com/koszulordie)
-* [Stefano Pellegrini](https://github.com/St3451)
-* [Axel Rosendahl Huber](https://github.com/AxelRosendahlHuber)
-* [Maria Andrianova](https://github.com/andrianovam)
-* [Miguel L. Grau](https://github.com/migrau)
-* [Rocío Chamorro González](https://github.com/rochamorro1)
-* [Marta Huertas](https://github.com/m-huertasp)
+- [Raquel Blanco Martinez-Illescas](https://github.com/rblancomi)
+- [Federica Brando](https://github.com/FedericaBrando)
+- [Ferran Muiños](https://github.com/koszulordie)
+- [Stefano Pellegrini](https://github.com/St3451)
+- [Axel Rosendahl Huber](https://github.com/AxelRosendahlHuber)
+- [Maria Andrianova](https://github.com/andrianovam)
+- [Miguel L. Grau](https://github.com/migrau)
+- [Rocío Chamorro González](https://github.com/rochamorro1)
+- [Marta Huertas](https://github.com/m-huertasp)
 
 ## Citations
 

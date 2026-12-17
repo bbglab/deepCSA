@@ -140,7 +140,6 @@ def plot_vaf_pseudocount_curve_pair(maf_df, samples, selected_weight, suffix="")
         Suffix to append to column names
     """
     with PdfPages("vaf_pre_post_comparison.pdf") as output_pdf:
-
         n_cols = 2
         n_rows = 1
         for sample in samples:
@@ -260,7 +259,6 @@ def calc_vaf_distance_summary(
     results = []
 
     for w in weights:
-
         col = f"{pseudo_prefix}_{w}"
 
         reldist_low_depth = compute_column_distances(df_low_depth, col, target_col)
@@ -447,15 +445,14 @@ def main(mutdensities, mutations, depth_sample):
     click.echo("Plotting pseudocount curves weight comparison...")
     with PdfPages("vaf_groups_per_sample.pdf") as pdf_separation:
         with PdfPages("vaf_pseudocount_weights_comparison.pdf") as pdf:
-
             selected_weights_dict = {}
             # Default to the smallest non-zero weight so that the downstream calls
             # always have a defined value, even if the selection below fails.
             all_samples_weight = weights[1] if len(weights) > 1 else weights[0]
-            try :
+            try:
                 for sample in samples_list:
                     click.echo()
-                    sample_mutations = all_mutations_table[all_mutations_table['SAMPLE_ID'] == sample]
+                    sample_mutations = all_mutations_table[all_mutations_table["SAMPLE_ID"] == sample]
 
                     dist_df = calc_vaf_distance_summary(
                         sample_mutations,
@@ -490,7 +487,9 @@ def main(mutdensities, mutations, depth_sample):
 
                     selected_weights_dict[sample] = max_weight_below_threshold
 
-                    click.echo(f"Sample {sample}: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
+                    click.echo(
+                        f"Sample {sample}: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}"
+                    )
 
                     fig, ax = plot_vaf_distance_summary(dist_df, log_y=False, sample_name=sample)
                     pdf.savefig()
@@ -532,9 +531,13 @@ def main(mutdensities, mutations, depth_sample):
                     )
                     max_weight_below_threshold = weights[1]  # or some default value
 
-                click.echo(f"Sample all_samples: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}")
-                click.echo("This weight will be used for all individual samples in the final selection of VAF_PSEUDO columns.")
-                selected_weights_dict['all_samples'] = max_weight_below_threshold
+                click.echo(
+                    f"Sample all_samples: Maximum weight below threshold for low depth clones: {max_weight_below_threshold}"
+                )
+                click.echo(
+                    "This weight will be used for all individual samples in the final selection of VAF_PSEUDO columns."
+                )
+                selected_weights_dict["all_samples"] = max_weight_below_threshold
                 all_samples_weight = max_weight_below_threshold
 
                 # store selected weights in a tsv file

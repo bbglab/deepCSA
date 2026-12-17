@@ -101,7 +101,6 @@ def generate_all_side_figures(
     for genee in gene_list:
         print(genee, end="\t")
         try:
-
             if "oncodrivefml" in tools:
                 # there is no run of oncodrivefml with ALL_GENES
                 if genee in oncodrivefml_genes:
@@ -365,14 +364,14 @@ def plotting_indels_side(data_gene):
     ax.text(
         max_syn,
         1.5,
-        f'$Score$ = {data_gene["pa/Npa"]:.2f}',
+        f"$Score$ = {data_gene['pa/Npa']:.2f}",
         color=truncating_indels_color,
         ha="center",
         va="center",
         fontsize=13,
     )
 
-    pvalue_tag = f'$p$-value = {data_gene["pvalue"]:.2g}'
+    pvalue_tag = f"$p$-value = {data_gene['pvalue']:.2g}"
     ax.text(max_syn, 0.8, pvalue_tag, color=truncating_indels_color, fontsize=12, ha="center", va="center")
 
     ax.set_xlabel("Count")

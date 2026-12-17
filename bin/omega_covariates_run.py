@@ -183,7 +183,6 @@ def cli(config, outfolder, roadmap_covariates, samples_as_covariates, all_sample
     data_fn = f"{outfolder}/data.{group}.tsv"
 
     if not test:
-
         # parse granular data
         print("Parsing data...")
 
@@ -192,7 +191,6 @@ def cli(config, outfolder, roadmap_covariates, samples_as_covariates, all_sample
         data.to_csv(data_fn, sep="\t", index=False)
 
     else:
-
         print("Loading cached data...")
 
         data = pd.read_csv(data_fn, sep="\t")
@@ -211,7 +209,6 @@ def cli(config, outfolder, roadmap_covariates, samples_as_covariates, all_sample
     augmented_data.dropna(inplace=True)
 
     if not all_samples:
-
         # run omega with granular data
 
         print("Fitting dN/dS models...")

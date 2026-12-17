@@ -62,7 +62,7 @@ def main(omegas_file: str, samples_json: str, groups_json: str, output: str) -> 
 
     for sample_group in ("all_samples", "group", "sample"):
         for region_level in ("gene", "subgenic"):
-            click.echo("Correcting omega values for: " f"{sample_group} samples, {region_level} regions")
+            click.echo(f"Correcting omega values for: {sample_group} samples, {region_level} regions")
             mask = (sample_categories == sample_group) & (region_levels == region_level)
             valid_mask = mask & df["pvalue"].notna()
             if not valid_mask.any():

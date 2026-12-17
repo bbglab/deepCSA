@@ -203,7 +203,6 @@ def general_plotting(
 ):
 
     with PdfPages(f"{sample_name}.depths.pdf") as pdf:
-
         ######
         ## Depth per sample
         ######
@@ -306,7 +305,7 @@ def general_plotting(
                 )
 
                 # Set plot title and rotate x-axis labels
-                ax.set_title(f"Depth per SAMPLE_ID (Plot {i+1}/{num_plots})")
+                ax.set_title(f"Depth per SAMPLE_ID (Plot {i + 1}/{num_plots})")
                 ax.tick_params(axis="x", labelrotation=90)
 
                 # Ensure tight layout and display the plot
@@ -380,7 +379,7 @@ def general_plotting(
                 )
 
                 # Set plot title and rotate x-axis labels
-                ax.set_title(f"Depth per GENE (Plot {i+1}/{num_plots})")
+                ax.set_title(f"Depth per GENE (Plot {i + 1}/{num_plots})")
                 ax.tick_params(axis="x", labelrotation=90)
 
                 # Ensure tight layout and display the plot
@@ -416,7 +415,7 @@ def general_plotting(
         if _section_allowed(
             len(samples_list) <= MAX_LINES_PER_PLOT and len(samples_list) * len(genes_list) <= MAX_LINEPLOT_POINTS,
             "Mean depth per gene (lineplot)",
-            f"{len(samples_list)} lines / {len(samples_list)*len(genes_list)} points too large",
+            f"{len(samples_list)} lines / {len(samples_list) * len(genes_list)} points too large",
         ):
             plt.figure(figsize=(14, 6))
             bed6_probesByGene_df_per_gene = bed6_probesByGene_df.copy()
@@ -445,7 +444,7 @@ def general_plotting(
         if _section_allowed(
             len(genes_list) <= MAX_LINES_PER_PLOT and len(genes_list) * len(samples_list) <= MAX_LINEPLOT_POINTS,
             "Mean depth per sample (lineplot)",
-            f"{len(genes_list)} lines / {len(genes_list)*len(samples_list)} points too large",
+            f"{len(genes_list)} lines / {len(genes_list) * len(samples_list)} points too large",
         ):
             plt.figure(figsize=(14, 6))
             bed6_probesByGene_df_per_sample = bed6_probesByGene_df.copy()
@@ -525,7 +524,6 @@ def general_plotting(
         ## Depth per chromosomal region
         ######
         if regions_per_sample is not None and regions_list is not None and len(regions_list) > 0:
-
             # Depth per REGION (boxplot + stripplot)
             if _section_allowed(
                 len(regions_list) <= MAX_REGIONS_PER_PLOT,
@@ -563,7 +561,7 @@ def general_plotting(
                 len(samples_list) <= MAX_LINES_PER_PLOT
                 and len(samples_list) * len(regions_list) <= MAX_LINEPLOT_POINTS,
                 "Mean depth per region (lineplot)",
-                f"{len(samples_list)} lines / {len(samples_list)*len(regions_list)} points too large",
+                f"{len(samples_list)} lines / {len(samples_list) * len(regions_list)} points too large",
             ):
                 plt.figure(figsize=(14, 6))
                 regions_per_sample_plot = regions_per_sample.copy()
@@ -654,7 +652,7 @@ def general_plotting(
                 len(samples_list) <= MAX_LINES_PER_PLOT
                 and len(samples_list) * len(regions_list) <= MAX_LINEPLOT_POINTS,
                 "Mean depth per region normalized (lineplot)",
-                f"{len(samples_list)} lines / {len(samples_list)*len(regions_list)} points too large",
+                f"{len(samples_list)} lines / {len(samples_list) * len(regions_list)} points too large",
             ):
                 plt.figure(figsize=(14, 6))
                 regions_norm_plot = regions_norm.copy()
@@ -714,11 +712,13 @@ def process_within_gene_depths(
     # Annotate MEAN_GENE_DEPTH normalized by average MEAN_GENE_DEPTH per GENE and SAMPLE_ID
     bed6_probes_df["EXON_DEPTH"] = bed6_probes_df["EXON_SEQ"] / bed6_probes_df["EXON_SIZE"]
     bed6_probes_df["exon_cov_norm_gene_depth"] = bed6_probes_df.apply(
-        lambda row: row.EXON_DEPTH
-        / bed6_probesByGene_df.loc[
-            (bed6_probesByGene_df["SAMPLE_ID"] == row["SAMPLE_ID"]) & (bed6_probesByGene_df.GENE == row.GENE),
-            "MEAN_GENE_DEPTH",
-        ].values[0],
+        lambda row: (
+            row.EXON_DEPTH
+            / bed6_probesByGene_df.loc[
+                (bed6_probesByGene_df["SAMPLE_ID"] == row["SAMPLE_ID"]) & (bed6_probesByGene_df.GENE == row.GENE),
+                "MEAN_GENE_DEPTH",
+            ].values[0]
+        ),
         axis=1,
     )
 
@@ -741,7 +741,6 @@ def process_within_gene_depths(
     unique_pos_df.to_csv(f"{sample_name}.positions_covered.with_fake_pos.tsv", sep="\t", header=True, index=False)
 
     with PdfPages(f"{sample_name}.depths_within_gene.pdf") as pdf:
-
         sns.set_theme(style="white")
         g = sns.FacetGrid(data=bed6_probes_df, col="SAMPLE_ID", col_wrap=4, height=4, col_order=samples_list)
         g.map(sns.lineplot, "EXON", "EXON_DEPTH", alpha=0.7)

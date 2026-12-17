@@ -63,9 +63,7 @@ def mutation_density(
     eff_len = pd.DataFrame(index=genes, columns=consequences)
 
     for csqn, csqn_set in broadimpact_grouping_dict_with_synonymous.items():
-
         for gene in list(panel_df["GENE"].unique()) + ["ALL_GENES"]:
-
             # compute vector of sum of depths per trinucleotide context
             # tailored to the specific gene-impact target
             if gene == "ALL_GENES":
@@ -126,7 +124,6 @@ def logfoldchange_plot(sample_name, df, df_flat):
     dh = (df + 0.01) / (df_flat + 0.01)  # Include a pseudocount
     dh = np.log2(dh.astype(float))
     with PdfPages(f"{sample_name}.logfoldchangeplot.pdf") as pdf:
-
         plt.figure(figsize=(8, 6))  # Set the size of the plot
         sns.heatmap(
             dh,

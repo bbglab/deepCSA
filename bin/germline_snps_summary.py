@@ -163,7 +163,7 @@ def run_pca(pca_data, number_of_components=NUMBER_OF_COMPONENTS):
     pca_result = pca.fit_transform(X_scaled)
     pca_df = pd.DataFrame(
         pca_result,
-        columns=[f"PC{i+1}" for i in range(n_components)],
+        columns=[f"PC{i + 1}" for i in range(n_components)],
         index=pca_data.index,
     )
     return pca_df, pca

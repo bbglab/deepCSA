@@ -41,7 +41,6 @@ def VEP_annotation_to_single_row(df_annotation):
 
     # select a subset of the columns
     if "CANONICAL" in df_annotation.columns:
-
         df_annotation_small = df_annotation[["MUT_ID", "Consequence", "SYMBOL", "CANONICAL"]]
     else:
         df_annotation_small = df_annotation[["MUT_ID", "Consequence", "SYMBOL"]]
@@ -198,7 +197,7 @@ def vep2summarizedannotation(
     genome_func = assembly_name2function[assembly]
     annotated_variants["CONTEXT_MUT"] = annotated_variants.apply(
         lambda x: (
-            transform_context(x["CHROM"], x["POS"], f'{x["REF"]}/{x["ALT"]}', genome_func)
+            transform_context(x["CHROM"], x["POS"], f"{x['REF']}/{x['ALT']}", genome_func)
             if x["TYPE"] == "SNV"
             else "-"
         ),

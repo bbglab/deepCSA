@@ -170,17 +170,16 @@ def create_mask_matrix(bed_files: list, cohort_bed_file: str) -> None:
 
     # Apply cohort-wide flagged positions to all samples
     try:
-        cohort_bed_df = pd.read_csv(cohort_bed_file, sep="\t", header=None,
-                                    names=["CHROM", "START", "END", "FILTER"])
-        
+        cohort_bed_df = pd.read_csv(cohort_bed_file, sep="\t", header=None, names=["CHROM", "START", "END", "FILTER"])
+
         if not cohort_bed_df.empty:
             # directly apply it to the mask_matrix
             LOG.info(f"{len(cohort_bed_df)} positions will be masked in all samples")
-            positions_to_mask = cohort_bed_df[['CHROM', 'START']].drop_duplicates()
-            mask_matrix.set_index(['CHROM', 'POS'], inplace=True)
-            mask_matrix.loc[positions_to_mask.set_index(['CHROM', 'START']).index, :] = 0
+            positions_to_mask = cohort_bed_df[["CHROM", "START"]].drop_duplicates()
+            mask_matrix.set_index(["CHROM", "POS"], inplace=True)
+            mask_matrix.loc[positions_to_mask.set_index(["CHROM", "START"]).index, :] = 0
             mask_matrix.reset_index(inplace=True)
-            
+
         else:
             LOG.info("No cohort-wide flagged positions found.")
     except (pd.errors.ParserError, pd.errors.EmptyDataError, KeyError, ValueError) as e:
@@ -202,8 +201,12 @@ def create_mask_matrix(bed_files: list, cohort_bed_file: str) -> None:
     type=click.Path(exists=True),
     help="Sample-specific flagged position BED files",
 )
-@click.option('--cohort-bed-file', required=True, type=click.Path(exists=True),
-              help='Single BED file with cohort-wide flagged positions')
+@click.option(
+    "--cohort-bed-file",
+    required=True,
+    type=click.Path(exists=True),
+    help="Single BED file with cohort-wide flagged positions",
+)
 def main(bed_files: tuple, cohort_bed_file: str):
     """
     Create mask matrix from sample BED files.

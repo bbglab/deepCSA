@@ -11,11 +11,11 @@ from utils_impacts import *
 assembly_name2function = {"hg38": hg38, "mm39": mm39}
 
 
-def force_single_row_per_variant(compressed_variants, list_of_genes = None):
+def force_single_row_per_variant(compressed_variants, list_of_genes=None):
     """
     This function receives a dataframe that can have multiple rows per variant (MUT_ID) and returns a dataframe with a single row per variant.
-    
-    Requirements: 
+
+    Requirements:
     The input dataframe must be sorted by MUT_ID and the most deleterious consequence per variant (using the most_deleterious_within_variant function).
 
     The selection of the row to keep is based on the following criteria:
@@ -27,17 +27,18 @@ def force_single_row_per_variant(compressed_variants, list_of_genes = None):
     #   otherwise, we prioritize by the most deleterious consequence per variant
     if list_of_genes is not None:
         list_of_genes = [g.strip() for g in list_of_genes.split(",")]
-        compressed_variants['selected'] = compressed_variants['SYMBOL'].isin(list_of_genes)
-        compressed_variants.sort_values(by = ['MUT_ID', 'selected'], ascending = (True, False), inplace = True)
-        compressed_variants.drop(columns = ['selected'], inplace = True)
-        print(f"Prioritizing the following genes when a variant maps to multiple genes: {list_of_genes}. "
-              f"Variants that only map to other genes are kept with their original annotation.")
+        compressed_variants["selected"] = compressed_variants["SYMBOL"].isin(list_of_genes)
+        compressed_variants.sort_values(by=["MUT_ID", "selected"], ascending=(True, False), inplace=True)
+        compressed_variants.drop(columns=["selected"], inplace=True)
+        print(
+            f"Prioritizing the following genes when a variant maps to multiple genes: {list_of_genes}. "
+            f"Variants that only map to other genes are kept with their original annotation."
+        )
 
-    return compressed_variants.drop_duplicates(subset=['MUT_ID'], keep='first')
+    return compressed_variants.drop_duplicates(subset=["MUT_ID"], keep="first")
 
 
-
-def VEP_annotation_to_single_row(df_annotation, keep_genes = False, gene_list = None):
+def VEP_annotation_to_single_row(df_annotation, keep_genes=False, gene_list=None):
     """
     Process Ensembl VEP output to get a single consequence per gene
     Select always the most deleterious
@@ -45,7 +46,6 @@ def VEP_annotation_to_single_row(df_annotation, keep_genes = False, gene_list = 
 
     # select a subset of the columns
     if "CANONICAL" in df_annotation.columns:
-
         df_annotation_small = df_annotation[["MUT_ID", "Consequence", "SYMBOL", "CANONICAL"]]
     else:
         df_annotation_small = df_annotation[["MUT_ID", "Consequence", "SYMBOL"]]
@@ -77,15 +77,13 @@ def VEP_annotation_to_single_row(df_annotation, keep_genes = False, gene_list = 
             subset=["MUT_ID", "SYMBOL"], keep="first"
         )
     else:
-        df_annotation_small_highest_impact = df_annotation_small_sorted.drop_duplicates(subset=['MUT_ID']
-                                                                                            , keep='first'
-                                                                                            )
+        df_annotation_small_highest_impact = df_annotation_small_sorted.drop_duplicates(subset=["MUT_ID"], keep="first")
     # FIXME it is still not fully clear that we have a robust decision
     # when a variant maps to multiple genes with equivalent consequences,
     # because then the first annotation provided by VEP would be kept.
-    single_row_df_annotation = force_single_row_per_variant(df_annotation_small_highest_impact, list_of_genes = gene_list)
+    single_row_df_annotation = force_single_row_per_variant(df_annotation_small_highest_impact, list_of_genes=gene_list)
 
-    returned_df = df_annotation.iloc[single_row_df_annotation.index.values,:].copy()
+    returned_df = df_annotation.iloc[single_row_df_annotation.index.values, :].copy()
 
     # TODO see if we can reduce this code by outputting the variable directly
     returned_df = returned_df.reset_index(drop=True)
@@ -99,10 +97,10 @@ def VEP_annotation_to_single_row(df_annotation, keep_genes = False, gene_list = 
 def safe_transform_context(row, chosen_assembly):
     if pd.isna(row["POS"]) or pd.isna(row["CHROM"]) or pd.isna(row["REF"]) or pd.isna(row["ALT"]):
         return "UNKNOWN"
-    return transform_context(row["CHROM"], row["POS"], f'{row["REF"]}/{row["ALT"]}', chosen_assembly)
+    return transform_context(row["CHROM"], row["POS"], f"{row['REF']}/{row['ALT']}", chosen_assembly)
 
 
-def VEP_annotation_to_single_row_only_canonical(df_annotation, keep_genes = False, gene_list = None):
+def VEP_annotation_to_single_row_only_canonical(df_annotation, keep_genes=False, gene_list=None):
     """
     Process Ensembl VEP output to get a single consequence per gene
     Use only the information in the canonical transcript!!
@@ -137,23 +135,20 @@ def VEP_annotation_to_single_row_only_canonical(df_annotation, keep_genes = Fals
             subset=["MUT_ID", "SYMBOL"], keep="first"
         )
     else:
-        df_annotation_small_highest_impact = df_annotation_small_sorted.drop_duplicates(subset=['MUT_ID']
-                                                                                            , keep='first'
-                                                                                            )
-    single_row_df_annotation = force_single_row_per_variant(df_annotation_small_highest_impact, list_of_genes = gene_list)
+        df_annotation_small_highest_impact = df_annotation_small_sorted.drop_duplicates(subset=["MUT_ID"], keep="first")
+    single_row_df_annotation = force_single_row_per_variant(df_annotation_small_highest_impact, list_of_genes=gene_list)
 
-    returned_df = df_annotation.iloc[single_row_df_annotation.index.values,:].copy()
-    returned_df = returned_df.reset_index(drop = True)
+    returned_df = df_annotation.iloc[single_row_df_annotation.index.values, :].copy()
+    returned_df = returned_df.reset_index(drop=True)
 
     returned_df.columns = [f"canonical_{x}" for x in returned_df.columns]
     # we return the dataframe with all the original columns of the VEP file
     return returned_df
 
-def vep2summarizedannotation_panel(VEP_output_file, all_possible_sites_annotated_file,
-                                    assembly = 'hg38',
-                                    using_canonical = True,
-                                    list_of_genes = None
-                                    ):
+
+def vep2summarizedannotation_panel(
+    VEP_output_file, all_possible_sites_annotated_file, assembly="hg38", using_canonical=True, list_of_genes=None
+):
     """
     Process VEP output and summarize annotations for a panel.
     """
@@ -176,16 +171,20 @@ def vep2summarizedannotation_panel(VEP_output_file, all_possible_sites_annotated
         "ENSP",
     ]
     if using_canonical:
-        annotated_variants = VEP_annotation_to_single_row_only_canonical(all_possible_sites, keep_genes= True, gene_list = list_of_genes)
+        annotated_variants = VEP_annotation_to_single_row_only_canonical(
+            all_possible_sites, keep_genes=True, gene_list=list_of_genes
+        )
         if annotated_variants is not None:
             annotated_variants.columns = [x.replace("canonical_", "") for x in annotated_variants.columns]
             print("Using only canonical transcript annotations for the panel")
         else:
-            annotated_variants = VEP_annotation_to_single_row(all_possible_sites, keep_genes= True, gene_list = list_of_genes)
+            annotated_variants = VEP_annotation_to_single_row(
+                all_possible_sites, keep_genes=True, gene_list=list_of_genes
+            )
             print("CANONICAL was not available in the panel annotation.")
             print("Using most deleterious consequence for the panel")
     else:
-        annotated_variants = VEP_annotation_to_single_row(all_possible_sites, keep_genes= True, gene_list = list_of_genes)
+        annotated_variants = VEP_annotation_to_single_row(all_possible_sites, keep_genes=True, gene_list=list_of_genes)
         print("Using most deleterious consequence for the panel")
 
     del all_possible_sites
@@ -255,11 +254,15 @@ def vep2summarizedannotation_panel(VEP_output_file, all_possible_sites_annotated
 
 
 @click.command()
-@click.option('--vep_output_file', type=click.Path(exists=True), required=True, help='Path to the VEP output file.')
-@click.option('--assembly', type=click.Choice(['hg38', 'mm39']), default='hg38', help='Genome assembly.')
-@click.option('--output_file', type=click.Path(), required=True, help='Path to the output annotated file.')
-@click.option('--only_canonical', is_flag=True, default=False, help='Use only canonical transcripts.')
-@click.option('--genes', default=None, help='Comma-separated list of genes to prioritize when a variant maps to multiple genes. This does not filter out variants that only map to other genes.')
+@click.option("--vep_output_file", type=click.Path(exists=True), required=True, help="Path to the VEP output file.")
+@click.option("--assembly", type=click.Choice(["hg38", "mm39"]), default="hg38", help="Genome assembly.")
+@click.option("--output_file", type=click.Path(), required=True, help="Path to the output annotated file.")
+@click.option("--only_canonical", is_flag=True, default=False, help="Use only canonical transcripts.")
+@click.option(
+    "--genes",
+    default=None,
+    help="Comma-separated list of genes to prioritize when a variant maps to multiple genes. This does not filter out variants that only map to other genes.",
+)
 def main(vep_output_file, assembly, output_file, only_canonical, genes):
     """
     CLI entry point for processing VEP annotations and summarizing them for a panel.

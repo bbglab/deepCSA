@@ -14,10 +14,3 @@ repos:
       - id: ruff-format
         name: ruff format (bin/ Python scripts)
         files: ^bin/.*\.py$
-
-  - repo: https://github.com/psf/black
-    rev: 26.10.1
-    hooks:
-      - id: black
-        name: black (bin/ Python scripts)
-        files: ^bin/.*\.py$

@@ -3,19 +3,17 @@
 # Plotting gene saturation metrics
 
 
-import os
-import sys
 import logging
+import os
+
 import click
-import pandas as pd
-import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
 
-
 from utils_plot import metrics_colors_dictionary, plots_general_config
-
 
 LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s - %(message)s"
 LOG_DATEFMT = "%m/%d/%Y %I:%M:%S %p"
@@ -25,19 +23,21 @@ LOG = logging.getLogger("plot_gene_saturation_percentage")
 logging.getLogger("matplotlib").setLevel(logging.WARNING)
 
 
-mpl.rcParams.update({
-    'axes.titlesize'    : plots_general_config["title_fontsize"],       # Title font size
-    'axes.labelsize'    : plots_general_config["xylabel_fontsize"],     # X and Y axis labels
-    'xtick.labelsize'   : plots_general_config["xyticks_fontsize"],     # X tick labels
-    'ytick.labelsize'   : plots_general_config["xyticks_fontsize"],     # Y tick labels
-    'legend.fontsize'   : plots_general_config["legend_fontsize"],      # Legend text
-    'figure.titlesize'  : plots_general_config["title_fontsize"],       # Figure suptitle (if used)
-})
+mpl.rcParams.update(
+    {
+        "axes.titlesize": plots_general_config["title_fontsize"],  # Title font size
+        "axes.labelsize": plots_general_config["xylabel_fontsize"],  # X and Y axis labels
+        "xtick.labelsize": plots_general_config["xyticks_fontsize"],  # X tick labels
+        "ytick.labelsize": plots_general_config["xyticks_fontsize"],  # Y tick labels
+        "legend.fontsize": plots_general_config["legend_fontsize"],  # Legend text
+        "figure.titlesize": plots_general_config["title_fontsize"],  # Figure suptitle (if used)
+    }
+)
 
 pd.set_option("display.max_columns", None)
 
 # Output directory for plots; set by the CLI entry point
-plots_dir = 'plot'
+plots_dir = "plot"
 
 # Define consistent order and base colors
 consequence_order = ["nonsense", "missense"]
@@ -51,7 +51,7 @@ from matplotlib.colors import to_hex, to_rgb
 def make_gradient_dict(color):
     rgb = np.array(to_rgb(color))
     factors = [1.4, 1.0, 0.6]  # lightest to darkest
-    freq_bins = ['1', '2', '3+']
+    freq_bins = ["1", "2", "3+"]
     return {freq: to_hex(tuple(np.clip(rgb * f, 0, 1))) for freq, f in zip(freq_bins, factors)}
 
 
@@ -220,7 +220,6 @@ def compute_proportion_per_consequence_type_by_frequency(
     return results_df
 
 
-
 # ---------------------------------------------------------------------------
 # Plotting helpers
 # ---------------------------------------------------------------------------
@@ -228,7 +227,7 @@ def compute_proportion_per_consequence_type_by_frequency(
 # row order is fully controlled: the top row is always `consequence_order[0]`
 # (nonsense) and the bottom row is always `consequence_order[1]` (missense).
 
-FREQ_BIN_ORDER = ['3+', '2', '1']  # stacking order: highest frequency at the bottom
+FREQ_BIN_ORDER = ["3+", "2", "1"]  # stacking order: highest frequency at the bottom
 
 # Maximum number of categories (genes / segments) drawn on a single page.
 # Larger sets are split across multiple pages of the same PDF.
@@ -254,7 +253,7 @@ def _chunk(seq, size):
     """Yield successive lists of at most `size` items from `seq`."""
     seq = list(seq)
     for start in range(0, len(seq), size):
-        yield seq[start:start + size]
+        yield seq[start : start + size]
 
 
 def _page_suffix(page, n_pages):
@@ -280,10 +279,10 @@ def _lookup(df, key_col, key, value_col):
 def _style_axis(ax, ylabel, ylim=(0, 1)):
     ax.set_ylabel(ylabel, fontsize=plots_general_config["ylabel_fontsize"])
     ax.set_ylim(*ylim)
-    ax.tick_params(axis='y', labelsize=plots_general_config["yticks_fontsize"])
-    ax.tick_params(axis='x', labelsize=plots_general_config["xticks_fontsize"])
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
+    ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
+    ax.tick_params(axis="x", labelsize=plots_general_config["xticks_fontsize"])
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
 
 
 def _annotate_totals(ax, x, totals, fontsize=None, rotation=90):
@@ -294,13 +293,17 @@ def _annotate_totals(ax, x, totals, fontsize=None, rotation=90):
             continue
         ax.annotate(
             f"{total * 100:.1f}%",
-            xy=(xi, total), xytext=(0, 2), textcoords="offset points",
-            ha="center", va="bottom", fontsize=fontsize, rotation=rotation,
+            xy=(xi, total),
+            xytext=(0, 2),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=fontsize,
+            rotation=rotation,
         )
 
 
-def _plot_simple_panels(df, x_col, xlabel, title, mode, rotation=45,
-                        figsize=None, suptitle_y=1.0):
+def _plot_simple_panels(df, x_col, xlabel, title, mode, rotation=45, figsize=None, suptitle_y=1.0):
     """
     Build a stacked (one row per consequence) bar chart of PROPORTION_MUTATED.
 
@@ -333,8 +336,7 @@ def _plot_simple_panels(df, x_col, xlabel, title, mode, rotation=45,
     return fig
 
 
-def _plot_stacked_by_freq_panels(df, x_col, xlabel, title, mode, rotation=45,
-                                 figsize=None):
+def _plot_stacked_by_freq_panels(df, x_col, xlabel, title, mode, rotation=45, figsize=None):
     """
     Build a frequency-stratified stacked bar chart (one row per consequence).
 
@@ -356,13 +358,14 @@ def _plot_stacked_by_freq_panels(df, x_col, xlabel, title, mode, rotation=45,
         bottoms = np.zeros(len(categories))
         for freq_label in FREQ_BIN_ORDER:
             df_impact = df[(df["IMPACT"] == impact) & (df["FREQ_BIN"] == freq_label)]
-            heights = np.array([
-                _lookup(df_impact, x_col, cat, "PROPORTION_MUTATED_IN_FREQ")
-                for cat in categories
-            ], dtype=float)
+            heights = np.array(
+                [_lookup(df_impact, x_col, cat, "PROPORTION_MUTATED_IN_FREQ") for cat in categories], dtype=float
+            )
             heights = np.nan_to_num(heights, nan=0.0)
             bars = ax.bar(
-                x, heights, width=0.8,
+                x,
+                heights,
+                width=0.8,
                 color=color_gradients[impact][freq_label],
                 label=f"{freq_label}x",
                 bottom=bottoms,
@@ -373,10 +376,16 @@ def _plot_stacked_by_freq_panels(df, x_col, xlabel, title, mode, rotation=45,
         _style_axis(ax, f"Proportion mutated\n({impact})")
         _annotate_totals(ax, x, bottoms)
 
-    axes[0].legend(legend_handles, FREQ_BIN_ORDER, title="Frequency",
-                   frameon=False, fontsize=plots_general_config["legend_fontsize"],
-                   title_fontsize=plots_general_config["legend_fontsize"],
-                   loc="upper right", ncol=len(FREQ_BIN_ORDER))
+    axes[0].legend(
+        legend_handles,
+        FREQ_BIN_ORDER,
+        title="Frequency",
+        frameon=False,
+        fontsize=plots_general_config["legend_fontsize"],
+        title_fontsize=plots_general_config["legend_fontsize"],
+        loc="upper right",
+        ncol=len(FREQ_BIN_ORDER),
+    )
 
     axes[-1].set_xticks(x)
     axes[-1].set_xticklabels(categories, rotation=rotation)
@@ -391,8 +400,7 @@ def _plot_stacked_by_freq_panels(df, x_col, xlabel, title, mode, rotation=45,
 # ---------------------------------------------------------------------------
 # Gene-level plots
 # ---------------------------------------------------------------------------
-def _plot_categories_pdf(df, x_col, xlabel, title, mode, rotation, by_freq,
-                         pdf_path):
+def _plot_categories_pdf(df, x_col, xlabel, title, mode, rotation, by_freq, pdf_path):
     """
     Write one PDF with one page per chunk of at most MAX_CATEGORIES_PER_PAGE
     categories. Both the plain and the frequency-stratified variants share the
@@ -408,13 +416,23 @@ def _plot_categories_pdf(df, x_col, xlabel, title, mode, rotation, by_freq,
             page_title = title + _page_suffix(page_idx, n_pages)
             if by_freq:
                 fig = _plot_stacked_by_freq_panels(
-                    df_page, x_col, xlabel, page_title, mode, rotation=rotation,
+                    df_page,
+                    x_col,
+                    xlabel,
+                    page_title,
+                    mode,
+                    rotation=rotation,
                 )
             else:
                 fig = _plot_simple_panels(
-                    df_page, x_col, xlabel, page_title, mode, rotation=rotation,
+                    df_page,
+                    x_col,
+                    xlabel,
+                    page_title,
+                    mode,
+                    rotation=rotation,
                 )
-            pdf.savefig(fig, bbox_inches='tight', dpi=300)
+            pdf.savefig(fig, bbox_inches="tight", dpi=300)
             plt.close(fig)
 
 
@@ -424,8 +442,14 @@ def plot_genes(df, mode=None):
         return
     suffix = f"_{mode}" if mode else ""
     _plot_categories_pdf(
-        df_genes, "GENE_NAME", "Gene", "Genes", mode, rotation=45,
-        by_freq=False, pdf_path=f"{plots_dir}/saturation_genes{suffix}.pdf",
+        df_genes,
+        "GENE_NAME",
+        "Gene",
+        "Genes",
+        mode,
+        rotation=45,
+        by_freq=False,
+        pdf_path=f"{plots_dir}/saturation_genes{suffix}.pdf",
     )
 
 
@@ -435,8 +459,13 @@ def plot_genes_by_freq(df, mode=None):
         return
     suffix = f"_{mode}" if mode else ""
     _plot_categories_pdf(
-        df_genes, "GENE_NAME", "Gene", "Genes (by mutation frequency)", mode,
-        rotation=45, by_freq=True,
+        df_genes,
+        "GENE_NAME",
+        "Gene",
+        "Genes (by mutation frequency)",
+        mode,
+        rotation=45,
+        by_freq=True,
         pdf_path=f"{plots_dir}/saturation_genes_byfreq{suffix}.pdf",
     )
 
@@ -462,13 +491,23 @@ def _plot_segments(df, seg_type, genes, mode, by_freq, rotation):
             if by_freq:
                 title += " (by mutation frequency)"
                 fig = _plot_stacked_by_freq_panels(
-                    df_gene, "SEGMENT_NAME", xlabel, title, mode, rotation=rotation,
+                    df_gene,
+                    "SEGMENT_NAME",
+                    xlabel,
+                    title,
+                    mode,
+                    rotation=rotation,
                 )
             else:
                 fig = _plot_simple_panels(
-                    df_gene, "SEGMENT_NAME", xlabel, title, mode, rotation=rotation,
+                    df_gene,
+                    "SEGMENT_NAME",
+                    xlabel,
+                    title,
+                    mode,
+                    rotation=rotation,
                 )
-            pdf.savefig(fig, bbox_inches='tight', dpi=300)
+            pdf.savefig(fig, bbox_inches="tight", dpi=300)
             plt.close(fig)
 
 
@@ -504,7 +543,9 @@ def _genes_for_segment_plots(df):
         LOG.warning(
             "%d genes found; the domain/exon plots are limited to the first %d "
             "(per-gene plots still cover all %d genes).",
-            len(all_genes), MAX_GENES_FOR_SEGMENT_PLOTS, len(all_genes),
+            len(all_genes),
+            MAX_GENES_FOR_SEGMENT_PLOTS,
+            len(all_genes),
         )
     return all_genes[:MAX_GENES_FOR_SEGMENT_PLOTS]
 
@@ -524,8 +565,12 @@ def plot_all_saturation_tables_by_freq(df, mode=None):
     plot_domains_by_freq(df, genes=genes_list, mode=mode)
     plot_exons_by_freq(df, genes=genes_list, mode=mode)
 
-def generate_all_saturation_plots(consensus_enriched_expanded, somatic_maf_clean,
-                                    grouping_modes=["aminoacid", "protein_position", "nucleotide_change"]):
+
+def generate_all_saturation_plots(
+    consensus_enriched_expanded,
+    somatic_maf_clean,
+    grouping_modes=["aminoacid", "protein_position", "nucleotide_change"],
+):
     """
     Generate plots for each grouping mode. Accepts pre-loaded consensus regions table and cleaned somatic maf.
     """

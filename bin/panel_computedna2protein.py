@@ -288,7 +288,6 @@ def get_exon_coord_wrapper(gene_n_transcript: pd.DataFrame, gff_df: pd.DataFrame
     exons_coord_df_lst = []
 
     for gene, transcript in gene_n_transcript.values:
-
         # Get all features for this transcript once to avoid double filtering
         transcript_data = gff_df[gff_df["transcript_id"] == transcript]
         if transcript_data.empty:
@@ -305,7 +304,7 @@ def get_exon_coord_wrapper(gene_n_transcript: pd.DataFrame, gff_df: pd.DataFrame
 
         for i, exon in enumerate(exons_lookup.itertuples(index=False)):
             exon_id, exons_coord = parse_exon_coord(exon)
-            exons_coord_df_lst.append([f"{gene}--exon_{i+1}_{transcript}_{exon_id}"] + exons_coord)
+            exons_coord_df_lst.append([f"{gene}--exon_{i + 1}_{transcript}_{exon_id}"] + exons_coord)
 
         # --- Handle CDS ---
         cds_lookup = transcript_data[transcript_data["feature"] == "CDS"]
@@ -329,9 +328,7 @@ def get_exon_coord_wrapper(gene_n_transcript: pd.DataFrame, gff_df: pd.DataFrame
 
     if final_coord_df.empty:
         LOG.error("No CDS coordinates were retrieved for the specified genes and transcripts.")
-        raise click.ClickException(
-            "No CDS coordinates were retrieved for the specified genes and transcripts."
-        )
+        raise click.ClickException("No CDS coordinates were retrieved for the specified genes and transcripts.")
     else:
         LOG.info(
             f"Retrieved coordinates for {len(final_coord_df['Gene'].unique())} genes and {len(final_exons_df['ID'].unique())} exons."
@@ -411,7 +408,7 @@ def get_dna_map_to_protein(coord_df: pd.DataFrame) -> pd.DataFrame:
     df = pd.DataFrame(
         {
             "GENE": coord_df["Gene"].unique()[0],
-            "CHROM": f'chr{coord_df["Chr"].unique()[0]}',
+            "CHROM": f"chr{coord_df['Chr'].unique()[0]}",
             "DNA_POS": exons,
             "PROT_POS": prot_pos,
             "REVERSE_STRAND": strand,
@@ -673,7 +670,6 @@ def plot_single_coverage(coverage_summary: pd.DataFrame, prefix: str, batch_size
     coverage_perc.to_csv(f"coverage_perc_{prefix}.tsv", header=True, index=True, sep="\t")
 
     if len(genes_list) < batch_size:
-
         fig, axes = plt.subplots(2, 1, figsize=(10, 5), sharex=True)
 
         covered_col = (
@@ -722,7 +718,7 @@ def plot_single_coverage(coverage_summary: pd.DataFrame, prefix: str, batch_size
 
                 batch_coverage_pivot.plot(kind="bar", stacked=True, ax=axes[0], color=["#ff9999", "#66b3ff"])
                 axes[0].set_title(
-                    f"{prefix} : covered vs. non-covered (genes {i+1}-{min(i+batch_size, len(genes_list))})"
+                    f"{prefix} : covered vs. non-covered (genes {i + 1}-{min(i + batch_size, len(genes_list))})"
                 )
                 axes[0].set_ylabel(f"Number of {prefix}")
                 axes[0].set_xlabel("Gene")
@@ -731,7 +727,7 @@ def plot_single_coverage(coverage_summary: pd.DataFrame, prefix: str, batch_size
 
                 batch_coverage_perc[covered_col].plot(kind="bar", ax=axes[1], color="#66b3ff")
                 axes[1].set_title(
-                    f"{prefix} : percentage of covered (genes {i+1}-{min(i+batch_size, len(genes_list))})"
+                    f"{prefix} : percentage of covered (genes {i + 1}-{min(i + batch_size, len(genes_list))})"
                 )
                 axes[1].set_ylabel("Percentage (%)")
                 axes[1].set_xlabel("Gene")

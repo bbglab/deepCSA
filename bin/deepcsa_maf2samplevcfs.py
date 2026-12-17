@@ -75,8 +75,8 @@ def build_vcf_like_dataframe(mutations_dataframe, samplee):
             VD=x["ALT_DEPTH"],
             AD=f"{x['DEPTH'] - x['ALT_DEPTH']},{x['ALT_DEPTH']}",
             AF=round(x["ALT_DEPTH"] / x["DEPTH"], 5),
-            RD=f"{(x['DEPTH'] - x['ALT_DEPTH'])//2},{(x['DEPTH'] - x['ALT_DEPTH'])//2 if (x['DEPTH'] - x['ALT_DEPTH']) % 2 == 0 else (x['DEPTH'] - x['ALT_DEPTH'])//2 + 1}",
-            ALD=f"{x['ALT_DEPTH']//2},{x['ALT_DEPTH']//2 if x['ALT_DEPTH'] % 2 == 0 else x['ALT_DEPTH']//2 + 1}",
+            RD=f"{(x['DEPTH'] - x['ALT_DEPTH']) // 2},{(x['DEPTH'] - x['ALT_DEPTH']) // 2 if (x['DEPTH'] - x['ALT_DEPTH']) % 2 == 0 else (x['DEPTH'] - x['ALT_DEPTH']) // 2 + 1}",
+            ALD=f"{x['ALT_DEPTH'] // 2},{x['ALT_DEPTH'] // 2 if x['ALT_DEPTH'] % 2 == 0 else x['ALT_DEPTH'] // 2 + 1}",
             CDP=x["DEPTH"],
             CAD=f"{x['DEPTH'] - x['ALT_DEPTH']},{x['ALT_DEPTH']}",
             NDP="0",
@@ -198,7 +198,6 @@ def main(mutations_file, output_dir, maf_from_deepcsa, sample_name_column):
     mutations = pd.read_table(mutations_file)
     mutations[sample_name_column] = mutations[sample_name_column].astype(str)
     for sample in mutations[sample_name_column].unique():
-
         # filter the dataframe for the current sample
         sample_mutations = mutations[mutations[sample_name_column] == sample]
 

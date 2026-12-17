@@ -190,7 +190,6 @@ def get_exon_depth_saturation(gene_depth, gene_mut, dna=False):
         exon_depth["MUTATED"] = gene_depth.groupby("EXON_RANK").apply(lambda x: sum(x.MUTATED)).values
         exon_depth["SATURATION"] = exon_depth["MUTATED"] / exon_depth["COVERED"]
     else:
-
         # If an amino acids from the same codon are in two exons, consider the position only in the second one
         # (but look at booth to know if the residue is in the panel and if it is mutated)
         exon_depth_prot = (
@@ -291,7 +290,6 @@ def plot_count_track(
 
     for batch_idx, batch in enumerate(batches):
         for cnsq in ["indel", "truncating", "nonsense", "missense", "synonymous", "splicing"]:
-
             if (not indel and cnsq == "indel") or (cnsq not in batch["Consequence"].unique()):
                 continue
 
@@ -681,7 +679,6 @@ def plot_gene_selection(
         custom_legend = []
 
         for impact in ["missense", "truncating"]:
-
             exon_selection_impact = exon_selection_df[exon_selection_df["impact"] == impact]
             exon_selection_impact_hits = exon_selection_impact[
                 exon_selection_impact["pvalue_adj"] < thr_selection

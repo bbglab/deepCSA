@@ -52,7 +52,6 @@ def main(config_file: str, mode: str, metric: str, omega_res_file: str, groups_f
 
     # custom mode: config edited to contain metric info
     if mode == "custom":
-
         config_upd = {}
         config_upd["general"] = config["general"]
         config_upd["general"]["output_dir"] = "./"
@@ -63,7 +62,6 @@ def main(config_file: str, mode: str, metric: str, omega_res_file: str, groups_f
             print(config_metric)
             print(config["metrics"][config_metric]["metric_name"])
             if config["metrics"][config_metric]["metric_name"] in metric:  # this way to account for omega/omegaglolloc
-
                 if metric == "mutdensity":
                     print("went through mutdensity")
                     config_upd["metrics"][config_metric] = config["metrics"][config_metric]
@@ -97,7 +95,6 @@ def main(config_file: str, mode: str, metric: str, omega_res_file: str, groups_f
 
     # default mode: elements are updated based on omega results; samples are updated to exclude groups
     elif mode == "default":
-
         # load omega res and select cohort-level significant unflagged genes (10 max)
         omega_res = pd.read_csv(omega_res_file, sep="\t")
         omega_res = omega_res.loc[

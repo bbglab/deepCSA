@@ -4,7 +4,7 @@
 
 This document is a **map of the results directory**: it lists every folder the pipeline publishes and what you will find inside it.
 
-> **Looking for how to interpret a metric?** The [metrics](metrics.md) document explains what each analysis computes, the meaning of its columns, and how to read the results — including a question-by-question [interpretation guide](metrics.md#interpretation-guide-where-to-start). Use this document to find *where* an output lives, and that document to understand *what it means*.
+> **Looking for how to interpret a metric?** The [metrics](metrics.md) document explains what each analysis computes, the meaning of its columns, and how to read the results — including a question-by-question [interpretation guide](metrics.md#interpretation-guide-where-to-start). Use this document to find _where_ an output lives, and that document to understand _what it means_.
 
 ## Pipeline overview
 
@@ -104,7 +104,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   │   ├── omegagloballoc
 │   │   └── oncodrive3d
 │   │       └── chimerax
-│   ├── gene_subgenic_selection    # per-gene / per-domain selection 
+│   ├── gene_subgenic_selection    # per-gene / per-domain selection
 │   ├── saturation_proportions     # proportion of mutated positions per gene/domain/exon
 │   ├── saturation_kinetics
 │   └── interindividual_variability
@@ -189,6 +189,7 @@ Computes mutation density (mutations normalised by sequenced nucleotides) and mu
 Runs several positive-selection metrics at the cohort level and per sample/group: **OncodriveFML** (functional-impact bias), **Oncodrive3D** (3D protein clustering), **Omega** (dN/dS-based selection in defined regions), **dNdScv** (R implementation with a per-run RefCDS built from the panel BED + biomart export + genome FASTA, see [Tools — dNdScv](tools.md#dndscv)), a **dN/dS proxy** (ratio of adjusted vs synonymous mutation densities) and an **indel** selection analysis.
 
 ### Outputs
+
 <!-- revise which is the best file to recommend here -->
 
 - **`selection/omega/estimator/all_omegas.tsv`** — corrected cohort omega estimates for all samples, genes and subgenic regions. **Start here.**
@@ -248,7 +249,7 @@ Plotting scope can be controlled with `plot_only_allsamples`: when `true`, only 
 - `plots/selection/oncodrive3d/chimerax/` — 3D visualisations of the Oncodrive3D clusters.
 - `plots/gene_subgenic_selection/` — per-gene and per-domain selection/saturation tracks (`<gene>.saturation_all.png`, `<gene>.domain_selection.png`, `<gene>.normal.stacked_horizontal.png`, `<gene>.selection_groups.png`, and the per-domain plots under `domains/`).
 - `plots/saturation_proportions/` — tables and plots of the proportion of mutable positions observed in each gene, domain or exon.
-- `plots/saturation_kinetics/`  — tables and plots of the progress to the current saturation state of each gene
+- `plots/saturation_kinetics/` — tables and plots of the progress to the current saturation state of each gene
 
 - `plots/interindividual_variability/` — regression plots per covariate.
 
@@ -313,6 +314,7 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 **Why this matters:** the flagged positions and the mask matrix are not just diagnostics. If you reuse the depths or the mutation tables outside the pipeline, you must apply the same mask, otherwise the mutation densities and the selection estimates will be computed over positions that the pipeline itself considers unreliable.
 
 ### Outputs
+
 - `processing_files/flagged_positions/`
   - `<SAMPLE>.flagged-pos.bed` — positions where a mutation of that sample was discarded. These are the files used to build the mask matrix.
   - `all_samples.all-flagged-pos.bed` — positions flagged in any sample by any filter.

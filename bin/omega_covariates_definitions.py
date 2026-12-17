@@ -63,7 +63,6 @@ def get_bounds(profile_objective, omega_hat, lower_bound=0.0, upper_bound=5e2):
             break
 
     else:
-
         res_lower = root_scalar(profile_objective, bracket=[a, omega_hat], method="brentq")
         ci_lower = res_lower.root
 
@@ -110,7 +109,6 @@ def fit_glm_negative_binomial(formula, data, offset_col=None):
 
 
 class Background:
-
     def __init__(self, data):
 
         # data is a pandas dataframe with columns: 'offset_syn', 'n_syn', 'covariates'
@@ -123,7 +121,6 @@ class Background:
         # negative binomial regression with log link function
 
         if covariates:
-
             joinplus = lambda x, y: x + " + " + y
             pcs = reduce(joinplus, [f"PC{i}" for i in range(1, 21)])
             formula = f"n_syn ~ {pcs}"
@@ -132,7 +129,6 @@ class Background:
                 formula = f"n_syn ~ {pcs} + sample_id"
 
         else:
-
             formula = "n_syn ~ 1"
             if samples:
                 formula = "n_syn ~ 1 + sample_id"
@@ -160,7 +156,6 @@ class Background:
 
 
 class Omega:
-
     def __init__(self, n_syn, n_mis, n_trunc, offset_syn, offset_mis, offset_trunc, alpha, beta, mu_syn):
 
         self.tf, self.tfd = self._lazy_import_tf()

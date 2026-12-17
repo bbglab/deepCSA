@@ -58,7 +58,7 @@ def main(table_filename, separator, unique_identifier, groups):
                 formatted_category = reformatnames(cat)
                 value_of_variable = dict_sample_groups[cat][i]
                 if type(value_of_variable) == bool:
-                    sample_batch_name += f"{formatted_category}{ 'Yes' if value_of_variable else 'No'}_"
+                    sample_batch_name += f"{formatted_category}{'Yes' if value_of_variable else 'No'}_"
                 else:
                     sample_batch_name += f"{formatted_category}{reformatnames(dict_sample_groups[cat][i])}_"
             sample_batch_name = sample_batch_name.strip("_")

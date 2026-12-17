@@ -142,7 +142,6 @@ def plot_vaf_vs_depth_per_site(
 
     for x_max in [max_depth, max_depth / 2, max_depth / 4, max_depth / 8]:
         for y_max in [0.001, 0.005, 0.5, 1.0]:
-
             # Create figure
             fig, ax = plt.subplots(figsize=(6, 6))
 

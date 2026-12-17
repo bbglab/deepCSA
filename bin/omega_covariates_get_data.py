@@ -60,7 +60,6 @@ standard_contexts = standard_trinucleotide_contexts()
 
 
 class deepCSAparser:
-
     @cached_property
     def _from_json(self):
 
@@ -259,7 +258,6 @@ class deepCSAparser:
             "n_mis": [],
         }
         for gene, sample in df_nonzero.groupby(["GENE", "sample_id"]).groups.keys():
-
             dg = df_nonzero[(df_nonzero["GENE"] == gene) & (df_nonzero["sample_id"] == sample)]
             res["gene_id"].append(gene)
             res["sample_id"].append(sample)

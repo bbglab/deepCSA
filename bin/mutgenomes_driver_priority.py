@@ -120,9 +120,7 @@ def snv_am(sample, somatic_mutations_file, omega_file, chosen_impacts=["missense
     genes_with_mutations_n_omega = sorted(set(genes_with_omega).intersection(set(mutations["GENE"].unique())))
 
     for gene in genes_with_mutations_n_omega:
-
         for csqn in chosen_impacts:
-
             df_dict = {}
 
             df_all = mutations[(mutations["GENE"] == gene) & (mutations["Consequence_broader"] == csqn)]
@@ -144,7 +142,6 @@ def snv_am(sample, somatic_mutations_file, omega_file, chosen_impacts=["missense
             res_dict["chr"] = res_dict["chr"] + [gene_chr_dict[gene]]
 
             for suffix in ["TOTAL", "UPPER", "MEAN", "LOWER"]:
-
                 if df_dict[suffix].shape[0] == 0:
                     res_dict[f"GENOMES_SNV_AM_{suffix}"] = res_dict[f"GENOMES_SNV_AM_{suffix}"] + [0.0]
 
@@ -176,7 +173,6 @@ def indel_am(sample, somatic_mutations_file):
     res_dict["GENOMES_INDEL_AM_TOTAL"] = []
 
     for gene in mutations["GENE"].unique():
-
         res_dict["gene"] = res_dict["gene"] + [gene]
         res_dict["chr"] = res_dict["chr"] + [gene_chr_dict[gene]]
         res_dict["impact"] = res_dict["impact"] + ["indel"]
@@ -192,11 +188,9 @@ def indel_am(sample, somatic_mutations_file):
         df_dict = {"TOTAL": df_all}
 
         if df_dict["TOTAL"].shape[0] == 0:
-
             res_dict["GENOMES_INDEL_AM_TOTAL"] = res_dict["GENOMES_INDEL_AM_TOTAL"] + [0.0]
 
         else:
-
             depth = df_dict["TOTAL"]["DEPTH_AM"].astype(np.float32).values
             alt_read_count = df_dict["TOTAL"]["ALT_DEPTH_AM"].astype(np.float32).values
             res = compute_covered_genomes(alt_read_count, depth)
@@ -244,9 +238,7 @@ def snv_nd(sample, somatic_mutations_file, omega_file, chosen_impacts=["missense
     genes_with_mutations_n_omega = sorted(set(genes_with_omega).intersection(set(mutations["GENE"].unique())))
 
     for gene in genes_with_mutations_n_omega:
-
         for csqn in chosen_impacts:
-
             df_dict = {}
 
             df_all = mutations[
@@ -270,13 +262,10 @@ def snv_nd(sample, somatic_mutations_file, omega_file, chosen_impacts=["missense
             res_dict["chr"] = res_dict["chr"] + [gene_chr_dict[gene]]
 
             for suffix in ["TOTAL", "UPPER", "MEAN", "LOWER"]:
-
                 if df_dict[suffix].shape[0] == 0:
-
                     res_dict[f"GENOMES_SNV_ND_{suffix}"] = res_dict[f"GENOMES_SNV_ND_{suffix}"] + [0.0]
 
                 else:
-
                     depth = df_dict[suffix]["DEPTH_ND"].astype(np.float32).values
                     alt_read_count = df_dict[suffix]["ALT_DEPTH_ND"].astype(np.float32).values
                     res = compute_covered_genomes(alt_read_count, depth)
@@ -319,5 +308,4 @@ def run_all(sample, somatic_mutations_file, omega_file, recoded_genes):
 
 
 if __name__ == "__main__":
-
     run_all()

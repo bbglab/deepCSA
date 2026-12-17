@@ -43,8 +43,8 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
             Mutational profile per sample, possibility to add pseudocounts to prevent some probabilities from being 0
     """
 
-    if method not in ['unique', 'multiple']:
-        print('Invalid method provided')
+    if method not in ["unique", "multiple"]:
+        print("Invalid method provided")
         exit(1)
 
     # Load your MAF DataFrame (raw_annotated_maf)
@@ -53,8 +53,10 @@ def compute_mutation_matrix(sample_name, mutations_file, mutation_matrix, method
     # create the matrix in the desired order
     empty_matrix = pd.DataFrame(index=contexts_formatted)
 
-    if method == 'unique':
-        annotated_minimal_maf = annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]].drop_duplicates().reset_index(drop = True)
+    if method == "unique":
+        annotated_minimal_maf = (
+            annotated_maf[["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]].drop_duplicates().reset_index(drop=True)
+        )
         annotated_minimal_maf.columns = ["SAMPLE_ID", "CONTEXT_MUT", "MUT_ID"]
 
         # count the mutations per sample and per context
@@ -260,7 +262,6 @@ def compute_mutation_profile(
     mut_probability.to_csv(f"{sample_name}.profile.tsv", header=True, index=False, sep="\t")
 
     if plot:
-
         # plot the profile as the relative probability of each trinucleotide change to mutate vs the others
         plot_profile(
             dict(zip(mut_probability["CONTEXT_MUT"], mut_probability[sample_name])),

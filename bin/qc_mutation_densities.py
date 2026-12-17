@@ -148,7 +148,7 @@ def plt_violin_omega_qc(mutdensity_zscore_df, mode="per_gene", zero_cases_flag=N
         fig.text(0.95, 0.5, zero_text, fontsize=9, color="orange", rotation=90, va="center", ha="left", wrap=True)
 
     # Main title
-    plt.suptitle(f'{mode} - {mutdensity_zscore_df["REGIONS"].iloc[0]}', fontsize=14)
+    plt.suptitle(f"{mode} - {mutdensity_zscore_df['REGIONS'].iloc[0]}", fontsize=14)
     plt.tight_layout(rect=[0, 0.03, 0.92, 0.95])  # leave space for side text
 
     return fig

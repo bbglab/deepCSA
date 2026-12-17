@@ -143,5 +143,4 @@ def load_maf(maf_file):
 
 
 if __name__ == "__main__":
-
     cli()

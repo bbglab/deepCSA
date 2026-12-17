@@ -12,12 +12,12 @@ This document provides an overview of the issues identified during the developme
 4. [Issue 4: Description of the issue](#issue-4)
 5. ...
 
-## 1. BedTools merge: 0-len interval wrongly merged  <a name="issue-1"></a>
+## 1. BedTools merge: 0-len interval wrongly merged <a name="issue-1"></a>
 
 The `BedTools merge` command adds a -1 and a +1 to 0-len interval when merged. This does not happen if the line is not merged to anything.
 
-
 - Example:
+
 ```sh
 >> cat test.bed
 chr1       119915306       119915306
@@ -31,10 +31,11 @@ chr1    119915305       119916712  # expected 119915306 119916711
 This is already known by the devs of bedtools [arq5x/bedtools2#359](https://github.com/arq5x/bedtools2/issues/359#issuecomment-2066711835)
 
 ### Processes affected:
+
 - `CREATEPANELS:*`
 
-
 ### GitHub tracking
+
 - **GitHub Issue:** [bbglab/deepCSA#82](https://github.com/bbglab/deepCSA/issues/82)
 - **GitHub PR (Resolution):** [bbglab/deepCSA#88](https://github.com/bbglab/deepCSA/pull/88)
 
@@ -46,12 +47,12 @@ A dirty and quick solution was decided: Adding a line of awk that transform the 
 awk 'BEGIN { FS = "\\t"; OFS = "\\t" } { if (\$2 != \$3) { \$2 += 1 ; \$3 -= 1 } else { \$2 = \$2 ; \$3 = \$3 }; print }' > [filename].bed
 ```
 
-
 ## 2. Addition of pseudocount to fill the mutational profile <a name="issue-2"></a>
 
 When having few mutations some of the 96 channels might not have any mutation just by the fact that we have not sampled enough mutations.
 
 ### Processes affected:
+
 - `COMPUTEPROFILE` and `COMPUTEMATRIX`
 - Also all the processes or analysis downstream that use information from these two steps.
 
@@ -59,8 +60,8 @@ When having few mutations some of the 96 channels might not have any mutation ju
 
 - **GitHub Issue:** [Link to GitHub Issue](https://github.com/bbglab/deepCSA/issues/100)
 
-
 ### Resolution <a name="resolution"></a>
+
 Add the pseudocount to the profile after normalization.
 
 Specifically add one third of the smallest non-zero value of the normalized profile.
@@ -81,15 +82,13 @@ Specifically add one third of the smallest non-zero value of the normalized prof
     mut_probability = mut_probability / mut_probability.sum()
 ```
 
-
-
 ## 3. Incomplete coverage of subgenic element raises error in expanded panel building <a name="issue-3"></a>
 
 This becomes a problem when subgenic elements that are not fully covered by the consensus exons panel are excluded from the resulting expanded regions file.
 
 ### Processes affected:
-- `EXPANDREGIONS`
 
+- `EXPANDREGIONS`
 
 ### GitHub tracking
 
@@ -126,8 +125,8 @@ What we did in this PR is to rename the row of `CDKN2A.p16INK4a` in the covariat
 Description of the issue, including its impact and context.
 
 ### Processes affected:
-- `<PROCESSNAME>`
 
+- `<PROCESSNAME>`
 
 ### GitHub tracking
 

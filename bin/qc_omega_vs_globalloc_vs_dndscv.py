@@ -196,7 +196,6 @@ def apply_correlation_and_plotting(df, samples_group, output_dir, comp_label):
     "--defined-groups", required=True, type=click.Path(exists=True), help="User defined sample groups in the analysis"
 )
 
-
 # Main function
 def main(input_omega_file, input_omegaglobal_file, input_dndscv_file, output_dir, flagged_genes_omega, defined_groups):
 

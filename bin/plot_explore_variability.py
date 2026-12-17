@@ -89,7 +89,6 @@ def mut_density_heatmaps(
 
     pdf_filename = f"{outdir}/{prefix}mut_density_heatmaps.pdf"
     with PdfPages(pdf_filename) as pdf:
-
         for title, (config, value) in config_datasets.items():
             print("Creating heatmap for:", title, config, value)
             filtered_data = filter_data_from_config(data, config)  # filtered_data[['GENE', 'SAMPLE_ID', value]]
@@ -155,7 +154,6 @@ def adj_mut_density_heatmaps(
 
     pdf_filename = f"{outdir}/{prefix}_adjusted_mut_density_heatmaps.pdf"
     with PdfPages(pdf_filename) as pdf:
-
         for title, value in config_datasets.items():
             print("Creating heatmap for:", title)
             filtered_data = data[["GENE", "SAMPLE_ID", value]]

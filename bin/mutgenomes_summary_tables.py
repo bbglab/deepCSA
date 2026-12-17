@@ -55,7 +55,6 @@ def gather(metadata_file):
 
     for label in ["GENOMES_SNV_AM", "GENOMES_SNV_ND"]:
         for k in ["LOWER", "MEAN", "UPPER", "TOTAL"]:
-
             df_all_annotated[f"CELLS_DOUBLE_HIT_{'_'.join(label.split('_')[1:])}_{k}"] = df_all_annotated[
                 f"{label}_{k}"
             ].values
@@ -89,7 +88,6 @@ def gather(metadata_file):
     # snvs
     for label in ["GENOMES_SNV_AM", "GENOMES_SNV_ND"]:
         for k in ["LOWER", "MEAN", "UPPER", "TOTAL"]:
-
             df_gene_annotated[f"CELLS_DOUBLE_HIT_{'_'.join(label.split('_')[1:])}_{k}"] = df_gene_annotated[
                 f"{label}_{k}"
             ].values
@@ -143,5 +141,4 @@ def gather(metadata_file):
 
 
 if __name__ == "__main__":
-
     gather()
