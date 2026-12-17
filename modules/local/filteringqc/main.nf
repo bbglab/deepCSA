@@ -16,7 +16,7 @@ process FILTERING_REPORT {
     path "versions.yml" ,                               topic: versions
 
     script:
-    def prefix = task.ext.prefix ?: "filtering_report"
+    def prefix = task.ext.prefix ?: "prepost"
     def filters = task.ext.filters ? "--filters \"${task.ext.filters}\"" : ""
     def somatic_filters = task.ext.somatic_filters ? "--somatic-filters \"${task.ext.somatic_filters}\"" : ""
     """

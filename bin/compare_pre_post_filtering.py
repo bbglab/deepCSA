@@ -3,11 +3,11 @@
 """
 Compare mutations before and after the filtering steps.
 
-The script takes the pre-filter MAF (``all_samples.filtered.tsv.gz``, produced by
-``WRITEMAF``) and the post-filter somatic MAF (``all_samples.somatic.mutations.tsv``,
-produced by ``SOMATICMUTATIONS``) and reports:
+The script takes the pre-filter MAF (`all_samples.filtered.tsv.gz`, produced by
+`WRITEMAF`) and the post-filter somatic MAF (`all_samples.somatic.mutations.tsv`,
+produced by `SOMATICMUTATIONS`) and reports:
 
-* the impact of the consensus panel (mutations flagged as ``not_covered``),
+* the impact of the consensus panel (mutations flagged as `not_covered`),
 * how many mutations survive the filtering, per sample and per gene,
 * which mutations are filtered out in some samples but kept in others,
 * which hotspot mutations are filtered out,
@@ -16,7 +16,7 @@ produced by ``SOMATICMUTATIONS``) and reports:
 * the VAF distortion of the removed mutations.
 
 All outputs are written to the current working directory, prefixed with the value of
-``--output-prefix`` (``prepost`` by default).
+`--output-prefix` (`prepost` by default).
 """
 
 import logging
