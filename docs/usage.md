@@ -75,11 +75,11 @@ sample1,sample1.high.filtered.vcf,sample1.sorted.bam
 sample2,sample2.high.filtered.vcf,sample2.sorted.bam
 ```
 
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Sample names cannot contain dots (`.`). Ideally the sample name should have a _Python string-like_ format, it should not be a single number.  |
-| `vcf` | Full path to VCF file containing all the mutations called in your sample. It should be uncompressed and with the VCF format field complying with the expected format. See [custom mutation calling](#custom-mutation-calls) below in case the input is not coming from deepUMIcaller.                                                             |
-| `bam` | Full path to BAM file containing the duplex aligned reads that were used for the variant calling.                                                             |
+| Column   | Description                                                                                                                                                                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sample` | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Sample names cannot contain dots (`.`). Ideally the sample name should have a _Python string-like_ format, it should not be a single number.                            |
+| `vcf`    | Full path to VCF file containing all the mutations called in your sample. It should be uncompressed and with the VCF format field complying with the expected format. See [custom mutation calling](#custom-mutation-calls) below in case the input is not coming from deepUMIcaller. |
+| `bam`    | Full path to BAM file containing the duplex aligned reads that were used for the variant calling.                                                                                                                                                                                     |
 
 An [example samplesheet](../assets/example_inputs/input_example.csv) has been provided with the pipeline.
 
@@ -222,9 +222,9 @@ reads support it (`profile_expanded = false`, the `unique` counting scheme). Set
 weighted by its **ALT_DEPTH** (the number of reads carrying the alternate allele), so that
 well-supported mutations dominate the profile.
 
-- Use `unique` (default) when you want the profile to describe *which* mutation types occur,
+- Use `unique` (default) when you want the profile to describe _which_ mutation types occur,
   independently of sequencing depth and clonality.
-- Use `multiple` when you want the profile to reflect the *mutation burden* carried by each
+- Use `multiple` when you want the profile to reflect the _mutation burden_ carried by each
   context, e.g. when comparing samples with very different depths or when you want
   high-VAF/clonal mutations to weigh more.
 - To avoid a handful of very high-depth positions dominating the profile, `ALT_DEPTH` is capped
@@ -354,6 +354,7 @@ params {
 ```
 
 <!-- TODO: revise if this could be used in mice http://mendel.stanford.edu/SidowLab/downloads/gerp/ -->
+
 ### Optional parameters configuration
 
 See [File formatting docs](file_formatting.md) for more details on the structure of files that can be provided to deepCSA.
@@ -412,19 +413,19 @@ In addition to several files that can be provided as input listed in the [option
 
 There are several depth thresholds that can be defined in the pipeline, I will list them below from the most strict to the least strict.
 
-- consensus_panel_min_depth  = 500
+- consensus_panel_min_depth = 500
 
 For a given genomic position to be included in the so called "consensus panel" this position needs to have a depth of at least `consensus_panel_min_depth` in at least 80% of the samples. This should always be the highest value among all the depth thresholds and it should be big enough to classify a mutation as somatic vs germline. It should be at least 40.
 
-- sample_panel_min_depth     = 40
+- sample_panel_min_depth = 40
 
 This value impacts the creation of sample specific panels that capture which genomics positions have been sequenced to at least this depth in each specific sample. This should be big enough to classify a mutation as somatic vs germline. It should be at least 40.
 
-- mutation_depth_threshold   = 40
+- mutation_depth_threshold = 40
 
 This value is used for filtering the mutations by depth. Meaning that if a mutation does not reach this minimum sequencing depth it will not be kept for further analysis. This value should be big enough to be able to classify a mutation as somatic vs germline, and reach a trustworthy computation of the mutation frequency. It should be at least 40.
 
-- use_custom_minimum_depth    = 0
+- use_custom_minimum_depth = 0
 
 This value is the less stringent depth threshold and is used in the first step of computing the positions that may be part of the so called "panels". This value indicates the minimum average depth at a given position for this position to be kept for the posterior depth analysis and definition on panels. The main use of this value should be to reduce the size of the files that are being processed afterwards. This can be set to 20 or more very safely.
 
@@ -442,7 +443,7 @@ your reference and BAM files.
 
 ### VAF-distortion filter
 
-- vaf_distortion_threshold   = 3
+- vaf_distortion_threshold = 3
 
 Mutations whose ratio `VAF_AM / VAF` (all-molecules VAF over duplex VAF) exceeds this threshold are flagged as VAF-distorted during mutation filtering. Lower values are more conservative.
 
@@ -659,10 +660,10 @@ The standard `--input` (samplesheet CSV) is still required to supply sample meta
 
 The MAF file must be tab-separated with a `.maf` extension. The mandatory columns depend on the origin of the file:
 
-| Origin | Mandatory columns | Optional columns |
-|---|---|---|
-| deepCSA output | `CHROM`, `POS`, `REF`, `ALT`, `FILTER`, `INFO`, `FORMAT`, `SAMPLE`, `SAMPLE_ID` | - |
-| External / non-deepCSA | `CHROM`, `POS`, `REF`, `ALT`, `DEPTH`, `ALT_DEPTH`, `SAMPLE_ID` | `DEPTH_AM`, `ALT_DEPTH_AM` |
+| Origin                 | Mandatory columns                                                               | Optional columns           |
+| ---------------------- | ------------------------------------------------------------------------------- | -------------------------- |
+| deepCSA output         | `CHROM`, `POS`, `REF`, `ALT`, `FILTER`, `INFO`, `FORMAT`, `SAMPLE`, `SAMPLE_ID` | -                          |
+| External / non-deepCSA | `CHROM`, `POS`, `REF`, `ALT`, `DEPTH`, `ALT_DEPTH`, `SAMPLE_ID`                 | `DEPTH_AM`, `ALT_DEPTH_AM` |
 
 The `SAMPLE_ID` column identifies each individual sample; internally, the pipeline will generate one VCF file per unique value in that column. The names of the samples in this table should be the same as those indicated in the `input.csv` file.
 
@@ -700,15 +701,15 @@ params {
 
 Once the pipeline has your mutations and depths, it computes the following layers of analysis (each can be toggled on/off with the parameters in [Proposed run modes](#proposed-run-modes)):
 
-| Layer | What it answers | Main outputs |
-|---|---|---|
-| Depth & panels | Which positions are well covered? | `depths/`, `regions/` |
-| Mutation filtering | Which mutations are somatic and trustworthy? | `mutations/`, `plots/mutations_summary/` |
-| Mutation burden | How many mutations per Mb, per sample/gene/region? | `mutdensity/`, `mutdensity_adjusted/` |
-| Mutational processes | Which mutational processes are active? | `mutational_profile/`, `signatures/` |
-| Positive selection | Which genes/sites are under selection? | `selection/` (omega, omega_covariates, dndscv, oncodrivefml, oncodrive3d, sitecomparison) |
-| Clonal structure | How many genomes/cells carry each mutation? | mutated-genomes outputs under `selection/` |
-| Interindividual variability | Do covariates explain variation in the metrics? | `regressions/` |
-| Quality control | Is the data reliable? | `qc/` |
+| Layer                       | What it answers                                    | Main outputs                                                                              |
+| --------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Depth & panels              | Which positions are well covered?                  | `depths/`, `regions/`                                                                     |
+| Mutation filtering          | Which mutations are somatic and trustworthy?       | `mutations/`, `plots/mutations_summary/`                                                  |
+| Mutation burden             | How many mutations per Mb, per sample/gene/region? | `mutdensity/`, `mutdensity_adjusted/`                                                     |
+| Mutational processes        | Which mutational processes are active?             | `mutational_profile/`, `signatures/`                                                      |
+| Positive selection          | Which genes/sites are under selection?             | `selection/` (omega, omega_covariates, dndscv, oncodrivefml, oncodrive3d, sitecomparison) |
+| Clonal structure            | How many genomes/cells carry each mutation?        | mutated-genomes outputs under `selection/`                                                |
+| Interindividual variability | Do covariates explain variation in the metrics?    | `regressions/`                                                                            |
+| Quality control             | Is the data reliable?                              | `qc/`                                                                                     |
 
 For a detailed explanation of every metric, the meaning of its columns, and how to interpret the results, see [Computed metrics and how to interpret them](metrics.md). For the full directory layout of the outputs, see [Output](output.md).

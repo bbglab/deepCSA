@@ -59,9 +59,9 @@ By default all the metrics are computed for each individual sample and for the e
 
 Long story short:
 
-* a comma or tab separated table containing at least a row with information on the sample names formatted equally as those provided as part of the input.csv
-* indicate whether the previous file is comma or tab separated
-* a dictionary to define which column contains the name of the samples and then combinations of columns that will be used for the groupings. Note that the columns indicated for groupings will be treated as categorical variables even if they contains numerical values. Note also that there should not be missing values in any of the columns used for the groupings, instead replace them (i.e. replace by Unknown)
+- a comma or tab separated table containing at least a row with information on the sample names formatted equally as those provided as part of the input.csv
+- indicate whether the previous file is comma or tab separated
+- a dictionary to define which column contains the name of the samples and then combinations of columns that will be used for the groupings. Note that the columns indicated for groupings will be treated as categorical variables even if they contains numerical values. Note also that there should not be missing values in any of the columns used for the groupings, instead replace them (i.e. replace by Unknown)
 
 See example below.
 
@@ -99,8 +99,6 @@ params {
     features_groups_list        = "[ ["BLADDER_LOCATION"], ["BLADDER_LOCATION", "SEX"], ["BLADDER_LOCATION", "SEX", "SMOKING_STATUS"] ]"
 }
 ```
-
-
 
 ### Gene groups
 
@@ -188,17 +186,17 @@ params {
 
 Document this custom_regions has to be a TSV file with the following columns:
 
-* chromosome  start   end gene_name    impactful_mutations [neutral_impact] [new_impact]
+- chromosome start end gene_name impactful_mutations [neutral_impact] [new_impact]
 
-* chromosome start and end indicate the region that is being customized
+- chromosome start and end indicate the region that is being customized
 
-* gene_name           : is the name of the region that is being added, make sure that it does not coincide with the name of any other gene.
+- gene_name : is the name of the region that is being added, make sure that it does not coincide with the name of any other gene.
 
-* impactful_mutations : is a comma-separated list of SNVs that need to be labelled with the value indicated in new_impact, format: chr5_1294991_C/T, with pyrimidine based definition
+- impactful_mutations : is a comma-separated list of SNVs that need to be labelled with the value indicated in new_impact, format: chr5_1294991_C/T, with pyrimidine based definition
 
-* neutral_impact      : (optional, default; synonymous)
+- neutral_impact : (optional, default; synonymous)
 
-* new_impact          : (optional, default: missense) is the impact that the mutations listed in impactful_mutations will receive.
+- new_impact : (optional, default: missense) is the impact that the mutations listed in impactful_mutations will receive.
 
 ```console
 CHROM   START   END     NAME    IMPACTFUL       NEUTRAL IMPACT
@@ -280,8 +278,6 @@ Files for mouse:
 o3d_annotations_mouse.v1.0.9.tar.zst
 o3d_datasets_mouse.v1.0.9.tar.zst
 ```
-
-
 
 ### gff3_file
 

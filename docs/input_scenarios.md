@@ -6,10 +6,10 @@ Sample naming rules apply to every scenario: avoid `.` in sample names and prefe
 
 ## Scenario summary
 
-| Scenario | `--input` columns | Depth source | Extra flags |
-|---|---|---|---|
-| 1. VCF + BAM (default) | `sample,vcf,bam` | Computed from BAMs | — |
-| 2. VCF + precomputed depths | `sample,vcf` | `--custom_depths_table` | `--use_custom_depths true` |
+| Scenario                           | `--input` columns            | Depth source            | Extra flags                                      |
+| ---------------------------------- | ---------------------------- | ----------------------- | ------------------------------------------------ |
+| 1. VCF + BAM (default)             | `sample,vcf,bam`             | Computed from BAMs      | —                                                |
+| 2. VCF + precomputed depths        | `sample,vcf`                 | `--custom_depths_table` | `--use_custom_depths true`                       |
 | 3. Cohort MAF + precomputed depths | `sample,vcf` (metadata only) | `--custom_depths_table` | `--input_maf <maf>` + `--use_custom_depths true` |
 
 The pipeline validates these combinations at start-up and stops with an explicit error if `--input_maf` is set without `--use_custom_depths true` (see [workflows/deepcsa.nf](../workflows/deepcsa.nf)).
@@ -86,11 +86,11 @@ For the expected MAF columns (deepCSA-generated MAF vs external MAF) see [Usage 
 
 ## Related parameters
 
-| Parameter | Purpose |
-|---|---|
-| `input` | Samplesheet CSV with `sample,vcf[,bam]` columns. Always required. |
-| `input_maf` | Cohort-level MAF file (Scenario 3). Requires `use_custom_depths = true`. |
-| `use_custom_depths` | Skip BAM-based depth computation. Required for Scenarios 2 and 3. |
+| Parameter             | Purpose                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `input`               | Samplesheet CSV with `sample,vcf[,bam]` columns. Always required.                            |
+| `input_maf`           | Cohort-level MAF file (Scenario 3). Requires `use_custom_depths = true`.                     |
+| `use_custom_depths`   | Skip BAM-based depth computation. Required for Scenarios 2 and 3.                            |
 | `custom_depths_table` | Path to the precomputed per-position depths table. Required when `use_custom_depths = true`. |
 
 Custom-mutation workflows (e.g. forcing your own filter list) layer on top of these scenarios. See [Usage — Custom mutation calls](usage.md#custom-mutation-calls----option-1-building-input-vcfs-and-providing-them-via-normal-input) for the advanced options.
