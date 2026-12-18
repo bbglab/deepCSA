@@ -43,7 +43,7 @@ LOG = logging.getLogger("qc_pre_post_mut_filtering")
 OUTPUT_PREFIX = "prepost"  # of every output file
 
 KEY = ["SAMPLE_ID", "MUT_ID"]  # identifies a call
-NOT_COVERED = "not_covered"  # FILTER tag of the calls outside the consensus panel
+NOT_COVERED = "not_covered"  # FILTER tag of the mutations outside the consensus panel
 NOT_COVERED_COLUMN = f"FILTER.{NOT_COVERED}"
 HOTSPOT_COLUMN = "HOTSPOT_NAME"  # only present with --hotspots_annotation
 
@@ -120,7 +120,7 @@ TOP_RECURRENT = 20  # mutations shown in the recurrence figure
 MIN_RECURRENT_SAMPLES = 2  # a mutation kept in a single sample does not recur
 
 STATUS_COLORS = {
-    "pass": "#8C8C8C",
+    "pass": "#8BB185",
     "removed": "#C44E52",
     "removed_other": "#8172B3",
     "not_covered": "#DD8452",
@@ -132,7 +132,7 @@ def load_mafs(
     maf_path: str, somatic_maf_path: str, filter_list: list[str]
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Read the columns used by this script from the pre-filter MAF, and the calls of the post-filter MAF.
+    Read the columns used by this script from the pre-filter MAF, and the mutations of the post-filter MAF.
 
     Only the `REQUIRED_COLUMNS`, `DETAIL_COLUMNS` and `FILTER.<criterion>` columns are read: the full
     pre-filter MAF has over 150 columns and does not fit in a few GB for a large cohort.
@@ -153,10 +153,10 @@ def load_mafs(
     dtype = {column: "category" for column in CATEGORY_COLUMNS if column in usecols}
     dtype |= {column: "boolean" for column in usecols if column.startswith("FILTER.")}
     dtype["MUT_ID"] = str
-    na_values = {**custom_na_values, HOTSPOT_COLUMN: ["-"]}  # "-" marks the calls that are not at a hotspot
+    na_values = {**custom_na_values, HOTSPOT_COLUMN: ["-"]}  # "-" marks the mutations that are not at a hotspot
     pre = pd.read_table(maf_path, na_values=na_values, usecols=usecols, dtype=dtype)
     post = pd.read_table(somatic_maf_path, na_values=custom_na_values, usecols=KEY, dtype=str)
-    LOG.info("Pre-filter MAF: %d calls, post-filter MAF: %d calls", len(pre), len(post))
+    LOG.info("Pre-filter MAF: %d mutations, post-filter MAF: %d mutations", len(pre), len(post))
     return pre, post
 
 
@@ -208,7 +208,7 @@ def build_mutation_table(pre: pd.DataFrame, post: pd.DataFrame, filter_list: lis
     pre : pandas.DataFrame
         Pre-filter MAF.
     post : pandas.DataFrame
-        Calls (`SAMPLE_ID`, `MUT_ID`) of the post-filter MAF.
+        mutations (`SAMPLE_ID`, `MUT_ID`) of the post-filter MAF.
     filter_list : list of str
         Filter criteria from `load_filter_criteria`, in the order they are applied.
 
@@ -225,7 +225,7 @@ def build_mutation_table(pre: pd.DataFrame, post: pd.DataFrame, filter_list: lis
     pre_index = pd.MultiIndex.from_frame(pre[KEY])
     post_only = ~post_index.isin(pre_index)
     if post_only.any():
-        raise ValueError(f"{int(post_only.sum())} calls of the post-filter MAF are not in the pre-filter MAF")
+        raise ValueError(f"{int(post_only.sum())} mutations of the post-filter MAF are not in the pre-filter MAF")
 
     flag_columns = criteria_columns(filter_list)
     mutations = pre
@@ -252,15 +252,15 @@ def build_mutation_table(pre: pd.DataFrame, post: pd.DataFrame, filter_list: lis
     removed_ids = mutations.loc[mutations["STATUS"].isin(REMOVED), "MUT_ID"].unique()
     mutations["INCONSISTENT"] = in_panel & mutations["MUT_ID"].isin(kept_ids) & mutations["MUT_ID"].isin(removed_ids)
 
-    LOG.info("Calls per status: %s", mutations["STATUS"].value_counts().to_dict())
+    LOG.info("mutations per status: %s", mutations["STATUS"].value_counts().to_dict())
     return mutations
 
 
 def count_summary(mutations: pd.DataFrame, level: str, by: str | None = None) -> pd.DataFrame:
     """
-    Count the calls before and after filtering, for the whole cohort or per value of a column.
+    Count the mutations before and after filtering, for the whole cohort or per value of a column.
 
-    PRE counts the calls inside the consensus panel only: those outside it are counted apart, in NOT_COVERED.
+    PRE counts the mutations inside the consensus panel only: those outside it are counted apart, in NOT_COVERED.
 
     Parameters
     ----------
@@ -283,7 +283,7 @@ def count_summary(mutations: pd.DataFrame, level: str, by: str | None = None) ->
 
 def criteria_summary(mutations: pd.DataFrame, flag_columns: list[str]) -> pd.DataFrame:
     """
-    Measure the impact of each filter criterion on the calls inside the consensus panel.
+    Measure the impact of each filter criterion on the mutations inside the consensus panel.
 
     Parameters
     ----------
@@ -335,18 +335,18 @@ def build_counts_table(mutations: pd.DataFrame) -> pd.DataFrame:
     return counts[columns]
 
 
-def removed_hotspot_calls(mutations: pd.DataFrame) -> pd.DataFrame:
+def removed_hotspot_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     """
-    List the calls at a hotspot that are removed, whatever the reason (criterion, other, outside the panel).
+    List the mutations at a hotspot that are removed, whatever the reason (criterion, other, outside the panel).
 
     Parameters
     ----------
     mutations : pandas.DataFrame
         Table from `build_mutation_table`, with a `HOTSPOT_NAME` column.
     """
-    calls = mutations[mutations[HOTSPOT_COLUMN].notna() & (mutations["STATUS"] != "pass")]
-    columns = [column for column in HOTSPOT_TABLE_COLUMNS if column in calls.columns]
-    return calls[columns].sort_values(["SAMPLE_ID", HOTSPOT_COLUMN, "MUT_ID"]).reset_index(drop=True)
+    mutations = mutations[mutations[HOTSPOT_COLUMN].notna() & (mutations["STATUS"] != "pass")]
+    columns = [column for column in HOTSPOT_TABLE_COLUMNS if column in mutations.columns]
+    return mutations[columns].sort_values(["SAMPLE_ID", HOTSPOT_COLUMN, "MUT_ID"]).reset_index(drop=True)
 
 
 def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
@@ -354,25 +354,25 @@ def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     Count, for the mutations kept in at least `MIN_RECURRENT_SAMPLES` samples, the samples where each is kept and
     removed, and the kept samples per class of mutant reads; most kept first, then most removed, then by `MUT_ID`.
 
-    Only calls inside the consensus panel are counted: a position outside it is outside it in every sample.
-    Each (SAMPLE_ID, MUT_ID) is one call, so counting calls counts samples.
+    Only mutations inside the consensus panel are counted: a position outside it is outside it in every sample.
+    Each (SAMPLE_ID, MUT_ID) is one call, so counting mutations counts samples.
 
     Parameters
     ----------
     mutations : pandas.DataFrame
         Table from `build_mutation_table`, with an `ALT_DEPTH` column.
     """
-    calls = mutations.loc[mutations["STATUS"] != NOT_COVERED, ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL"]]
-    kept = calls["STATUS"] == "pass"
-    alt_depth = pd.to_numeric(calls["ALT_DEPTH"]).where(kept)  # removed calls do not count in the read classes
+    mutations = mutations.loc[mutations["STATUS"] != NOT_COVERED, ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL"]]
+    kept = mutations["STATUS"] == "pass"
+    alt_depth = pd.to_numeric(mutations["ALT_DEPTH"]).where(kept)  # removed mutations do not count in the read classes
     missing = int((kept & alt_depth.isna()).sum())
     if missing:
-        LOG.info("%d kept calls have no ALT_DEPTH: counted as kept, in no read class", missing)
+        LOG.info("%d kept mutations have no ALT_DEPTH: counted as kept, in no read class", missing)
 
     table = pd.DataFrame(
         {
-            "MUT_ID": calls["MUT_ID"],
-            "GENE": calls["canonical_SYMBOL"].astype(object),
+            "MUT_ID": mutations["MUT_ID"],
+            "GENE": mutations["canonical_SYMBOL"].astype(object),
             "SAMPLES_KEPT": kept,
             "SAMPLES_REMOVED": ~kept,
         }
@@ -405,9 +405,47 @@ def _append(pdf: PdfPages, fig: Figure) -> None:
     plt.close(fig)
 
 
+def plot_mutations_per_sample(pdf: PdfPages, counts: pd.DataFrame) -> None:
+    """
+    Plot the mutations of each sample, stacked by what happens to them: kept, removed by a criterion, removed without
+    a criterion, or outside the panel.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    counts : pandas.DataFrame
+        Table from `build_counts_table`; its sample rows are used.
+    """
+    samples = counts[counts["LEVEL"] == "sample"].set_index("KEY")
+    parts = [
+        ("POST", "Kept", STATUS_COLORS["pass"]),
+        ("FILTERED", "Removed by a criterion", STATUS_COLORS["removed"]),
+        ("REMOVED_OTHER", "Removed (VAF, depth, etc.)", STATUS_COLORS["removed_other"]),
+        ("NOT_COVERED", "Outside the panel", STATUS_COLORS["not_covered"]),
+    ]
+
+    positions = np.arange(len(samples))
+    bottom = np.zeros(len(samples))
+    fig, ax = plt.subplots(figsize=(max(6, 0.12 * len(samples) + 2), 4))
+    for column, label, color in parts:
+        ax.bar(positions, samples[column], bottom=bottom, width=0.8, color=color, label=label)
+        bottom += samples[column].to_numpy()
+    ax.set_xticks(positions, samples.index, rotation=90)
+    ax.set_xlim(-0.6, len(samples) - 0.4)
+    ax.set_xlabel("Sample", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_ylabel("mutations", fontsize=plots_general_config["ylabel_fontsize"])
+    ax.set_title("Mutations pre and post filtering per sample",
+                 fontsize=plots_general_config["title_fontsize"])
+    ax.tick_params(axis="x", labelsize=plots_general_config["xticks_fontsize"])
+    ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
+    ax.legend(fontsize=plots_general_config["legend_fontsize"])
+    _append(pdf, fig)
+
+
 def plot_call_flow(pdf: PdfPages, counts: pd.DataFrame, criteria: pd.DataFrame) -> None:
     """
-    Plot where the calls go: outside the panel, removed by each criterion in order, removed otherwise, kept.
+    Plot where the mutations go: outside the panel, removed by each criterion in order, removed otherwise, kept.
 
     Parameters
     ----------
@@ -421,8 +459,8 @@ def plot_call_flow(pdf: PdfPages, counts: pd.DataFrame, criteria: pd.DataFrame) 
     cohort = counts[counts["LEVEL"] == "cohort"].iloc[0]
     criteria = criteria.sort_values("ORDER")
 
-    labels = ["All calls", "Outside the panel"] + [f"Removed by {name}" for name in criteria["CRITERION"]]
-    labels += ["Removed (no criterion)", "Kept"]
+    labels = ["All mutations", "Outside the panel"] + [f"Removed by {name}" for name in criteria["CRITERION"]]
+    labels += ["Removed (VAF, depth, etc.)", "Kept"]
     values = [cohort["PRE"] + cohort["NOT_COVERED"], cohort["NOT_COVERED"]] + criteria["REMOVED"].tolist()
     values += [cohort["REMOVED_OTHER"], cohort["POST"]]
     colors = [STATUS_COLORS["total"], STATUS_COLORS["not_covered"]] + [STATUS_COLORS["removed"]] * len(criteria)
@@ -432,15 +470,15 @@ def plot_call_flow(pdf: PdfPages, counts: pd.DataFrame, criteria: pd.DataFrame) 
     bars = ax.barh(labels, values, color=colors)
     ax.invert_yaxis()
     ax.bar_label(bars, fmt="{:,.0f}", fontsize=plots_general_config["annots_fontsize"], padding=2)
-    ax.set_xlabel("Calls", fontsize=plots_general_config["xlabel_fontsize"])
-    ax.set_title("Where the calls go (criteria applied in order)", fontsize=plots_general_config["title_fontsize"])
+    ax.set_xlabel("mutations", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_title("Where the mutations go (criteria applied in order)", fontsize=plots_general_config["title_fontsize"])
     ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
     _append(pdf, fig)
 
 
 def plot_outside_panel(pdf: PdfPages, mutations: pd.DataFrame) -> None:
     """
-    Plot the consequence types of the calls outside the consensus panel next to those inside it.
+    Plot the consequence types of the mutations outside the consensus panel next to those inside it.
 
     Parameters
     ----------
@@ -457,10 +495,10 @@ def plot_outside_panel(pdf: PdfPages, mutations: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(7, 2.5))
     proportions.plot(kind="barh", stacked=True, ax=ax, colormap="tab20", width=0.7)
     ax.set_yticks(range(len(proportions)), [f"{name} (n={totals[name]})" for name in proportions.index])
-    ax.set_xlabel("Proportion of calls", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_xlabel("Proportion of mutations", fontsize=plots_general_config["xlabel_fontsize"])
     ax.set_ylabel("")
     ax.set_xlim(0, 1)
-    ax.set_title("Consequence of the calls inside and outside the panel", fontsize=plots_general_config["title_fontsize"])
+    ax.set_title("Consequence of the mutations inside and outside the panel", fontsize=plots_general_config["title_fontsize"])
     ax.legend(fontsize=plots_general_config["legend_fontsize"], bbox_to_anchor=(1.01, 1), loc="upper left")
     ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
     _append(pdf, fig)
@@ -468,7 +506,7 @@ def plot_outside_panel(pdf: PdfPages, mutations: pd.DataFrame) -> None:
 
 def plot_removed_hotspots(pdf: PdfPages, mutations: pd.DataFrame, removed_hotspots: pd.DataFrame) -> None:
     """
-    Plot the hotspot calls removed in each sample, stacked by reason; samples with none are shown at 0.
+    Plot the hotspot mutations removed in each sample, stacked by reason; samples with none are shown at 0.
 
     Parameters
     ----------
@@ -477,12 +515,12 @@ def plot_removed_hotspots(pdf: PdfPages, mutations: pd.DataFrame, removed_hotspo
     mutations : pandas.DataFrame
         Table from `build_mutation_table`, used for the list of samples.
     removed_hotspots : pandas.DataFrame
-        Table from `removed_hotspot_calls`.
+        Table from `removed_hotspot_mutations`.
     """
     samples = sorted(set(mutations["SAMPLE_ID"].dropna()))
     reasons = [
         ("filtered", "Removed by a criterion", STATUS_COLORS["removed"]),
-        ("removed_other", "Removed (no criterion)", STATUS_COLORS["removed_other"]),
+        ("removed_other", "Removed (VAF, depth, etc.)", STATUS_COLORS["removed_other"]),
         ("not_covered", "Outside the panel", STATUS_COLORS["not_covered"]),
     ]
     counts = pd.crosstab(removed_hotspots["SAMPLE_ID"].astype(str), removed_hotspots["STATUS"])
@@ -566,7 +604,7 @@ def plot_filter_overlap(
     pdf: PdfPages, mutations: pd.DataFrame, criteria: pd.DataFrame, flag_columns: list[str]
 ) -> None:
     """
-    Plot the calls flagged by each pair of criteria, and the calls flagged by one criterion only.
+    Plot the mutations flagged by each pair of criteria, and the mutations flagged by one criterion only.
 
     Criteria that flag no call are left out; nothing is appended when no criterion flags a call.
 
@@ -594,7 +632,7 @@ def plot_filter_overlap(
     )
     sns.heatmap(shared, annot=True, fmt="d", cmap="Blues", cbar=False, ax=ax_heat,
                 annot_kws={"fontsize": plots_general_config["annots_fontsize"]})
-    ax_heat.set_title("Calls flagged by both criteria", fontsize=plots_general_config["title_fontsize"])
+    ax_heat.set_title("mutations flagged by both criteria", fontsize=plots_general_config["title_fontsize"])
     ax_heat.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
 
     positions = np.arange(len(names))
@@ -608,8 +646,8 @@ def plot_filter_overlap(
     ax_bar.margins(x=0.15)  # room for the labels of the longest bars
     ax_bar.set_yticks(positions, names)
     ax_bar.invert_yaxis()
-    ax_bar.set_xlabel("Calls", fontsize=plots_general_config["xlabel_fontsize"])
-    ax_bar.set_title("Calls flagged", fontsize=plots_general_config["title_fontsize"])
+    ax_bar.set_xlabel("mutations", fontsize=plots_general_config["xlabel_fontsize"])
+    ax_bar.set_title("mutations flagged", fontsize=plots_general_config["title_fontsize"])
     ax_bar.legend(fontsize=plots_general_config["legend_fontsize"])
     ax_bar.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
     fig.tight_layout()
@@ -618,12 +656,12 @@ def plot_filter_overlap(
 
 def _valid_vaf(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Keep the calls with a positive VAF and VAF_AM and add the VAF distortion columns.
+    Keep the mutations with a positive VAF and VAF_AM and add the VAF distortion columns.
 
     Parameters
     ----------
     df : pandas.DataFrame
-        Calls with `VAF` and `VAF_AM` columns.
+        mutations with `VAF` and `VAF_AM` columns.
     """
     df = df.dropna(subset=["VAF", "VAF_AM"])
     df = df[(df["VAF"] > 0) & (df["VAF_AM"] > 0)].copy()
@@ -641,7 +679,7 @@ def _context_panel(ax: Axes, df: pd.DataFrame, y: str, plot: Callable, color: st
     ax : matplotlib.axes.Axes
         Axes to draw on.
     df : pandas.DataFrame
-        Calls from `_valid_vaf`.
+        mutations from `_valid_vaf`.
     y : str
         Column to plot, e.g. `"log_VAF_distortion"`.
     plot : callable
@@ -671,9 +709,9 @@ def plot_vaf_distortion(
     pdf: PdfPages, removed: pd.DataFrame, title: str, kept: pd.DataFrame | None = None, distortion_threshold: float = 3
 ) -> None:
     """
-    Plot the VAF distortion of a set of calls in three panels.
+    Plot the VAF distortion of a set of mutations in three panels.
 
-    1. `VAF` vs `VAF_AM` on log-log axes, over the kept calls when given, with the identity line and the
+    1. `VAF` vs `VAF_AM` on log-log axes, over the kept mutations when given, with the identity line and the
        `distortion_threshold` fold-change lines.
     2. log(VAF_AM / VAF) per trinucleotide context (violins).
     3. VAF_AM - VAF per trinucleotide context (boxes).
@@ -683,17 +721,17 @@ def plot_vaf_distortion(
     pdf : matplotlib.backends.backend_pdf.PdfPages
         Open report.
     removed : pandas.DataFrame
-        Calls to plot (removed calls, or calls flagged by one criterion).
+        mutations to plot (removed mutations, or mutations flagged by one criterion).
     title : str
-        Figure title; the number of plotted calls is added to it.
+        Figure title; the number of plotted mutations is added to it.
     kept : pandas.DataFrame, optional
-        Kept calls, drawn in grey behind `removed` in the first panel.
+        Kept mutations, drawn in grey behind `removed` in the first panel.
     distortion_threshold : float, optional
         Fold change of the dotted lines in the first panel.
     """
     removed = _valid_vaf(removed)
     if removed.empty:
-        LOG.info("No calls with valid VAF/VAF_AM for '%s', no figure", title)
+        LOG.info("No mutations with valid VAF/VAF_AM for '%s', no figure", title)
         return
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
@@ -766,20 +804,21 @@ def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str) ->
     criteria.to_csv(f"{OUTPUT_PREFIX}.criteria.tsv", sep="\t", index=False)
     has_hotspots = HOTSPOT_COLUMN in mutations.columns
     if has_hotspots:
-        removed_hotspots = removed_hotspot_calls(mutations)
+        removed_hotspots = removed_hotspot_mutations(mutations)
         removed_hotspots.to_csv(f"{OUTPUT_PREFIX}.hotspots_removed.tsv", sep="\t", index=False)
     recurrent_kept = recurrent_kept_mutations(mutations)
 
     kept = mutations[mutations["STATUS"] == "pass"]
     # no CreationDate, so the same inputs give the same file
     with PdfPages(f"{OUTPUT_PREFIX}.report.pdf", metadata={"CreationDate": None}) as pdf:
+        plot_mutations_per_sample(pdf, counts)
         plot_call_flow(pdf, counts, criteria)
         plot_outside_panel(pdf, mutations)
         if has_hotspots:
             plot_removed_hotspots(pdf, mutations, removed_hotspots)
         plot_recurrent_kept(pdf, recurrent_kept)
         plot_filter_overlap(pdf, mutations, criteria, flag_columns)
-        plot_vaf_distortion(pdf, mutations[mutations["STATUS"].isin(REMOVED)], "Removed calls", kept=kept)
+        plot_vaf_distortion(pdf, mutations[mutations["STATUS"].isin(REMOVED)], "Removed mutations", kept=kept)
         for column in flag_columns:
             flagged = mutations[(mutations["STATUS"] != "not_covered") & mutations[column]]
             if flagged.empty:
