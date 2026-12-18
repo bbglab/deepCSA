@@ -109,6 +109,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   ├── saturation_kinetics
 │   └── interindividual_variability
 ├── qc
+│   ├── summary_QC.pdf             # run summary: start here
 │   ├── trinucleotide_proportions
 │   │   └── samples                # per-sample trinucleotide composition plots
 │   ├── mutational_profiles_comparison
@@ -271,6 +272,7 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 
 ### Outputs
 
+- `qc/summary_QC.pdf` — one report to read first, produced by `SUMMARY_QC` (`bin/qc_summary.py`): how the run was set up; depth per sample and per gene; mutation density per sample and per gene, and density vs depth (when mutation density was computed); and, on the last page, mutation filtering: % of calls removed per sample and per gene, hotspot mutations removed per sample (whatever the reason) and the 10 hotspot mutations removed in the most samples, each with the reason that removes it in most of them (with `--hotspots_annotation`), pointing to `qc/mutation_filtering/` for the details. Outliers are shown in red and named.
 - `qc/trinucleotide_proportions/` — trinucleotide composition of the panel and of each sample, used to check that the mutational opportunity of the cohort matches the reference panel.
 - `qc/mutational_profiles_comparison/` — similarity of mutational profiles across samples (clustermap).
 - `qc/mutdensityqc/` — density distributions per sample and per gene.
