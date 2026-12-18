@@ -1,50 +1,74 @@
 #!/usr/bin/env python
 
 """
-Compare mutations before and after the filtering steps.
+Compare the mutations before and after the filtering steps of a deepCSA run.
 
-The script takes the pre-filter MAF (`all_samples.filtered.tsv.gz`, produced by
-`WRITEMAF`) and the post-filter somatic MAF (`all_samples.somatic.mutations.tsv`,
-produced by `SOMATICMUTATIONS`) and reports:
+The pre-filter MAF (`all_samples.filtered.tsv.gz`, from `WRITEMAF`) is compared with the post-filter
+somatic MAF (`all_samples.somatic.mutations.tsv`, from `SOMATICMUTATIONS`). Each call is identified by
+its (SAMPLE_ID, MUT_ID) pair and gets one STATUS:
+-   `pass`: kept, i.e. present in the post-filter MAF.
+-   `not_covered`: removed because it is outside the consensus panel.
+-   `filtered`: removed and flagged by at least one filter criterion.
+-   `removed_other`: removed without any criterion flag (blacklist, downsampling, germline VAF cut, ...).
 
-* the impact of the consensus panel (mutations flagged as `not_covered`),
-* how many mutations survive the filtering, per sample and per gene,
-* which mutations are filtered out in some samples but kept in others,
-* which hotspot mutations are filtered out,
-* how many mutations each filter criterion removes (sequential attrition),
-* how many criteria flag the same mutation,
-* the VAF distortion of the removed mutations.
+This filtering report includes as of now:
+-   `<prefix>.mutations.tsv.gz`: one row per call of the pre-filter MAF with its STATUS, the criteria that
+    flag it and whether its mutation is kept in some samples and removed in others.
+-   `<prefix>.counts.tsv`: calls before (PRE) and after (POST) filtering for the cohort, each sample and each
+    gene (genes with most removed calls first), told apart by the LEVEL column.
+-   `<prefix>.criteria.tsv`: the impact of each filter criterion, in the order they are applied.
+-   `<prefix>.hotspots_removed.tsv`: the calls at a hotspot that are removed, per sample (only with
+    `--hotspots_annotation`).
+-   `<prefix>.report.pdf`: the figures, appended one after the other: where the calls go, consequence of the
+    calls outside the panel, hotspot calls removed per sample (only with `--hotspots_annotation`), overlap
+    between criteria, VAF of the removed calls, and VAF of the calls flagged by each criterion.
 
-All outputs are written to the current working directory, prefixed with the value of
-`--output-prefix` (`prepost` by default).
+Authors
+-------
+Author  : Ferriol Calvet (@FerriolCalvet)
+Email   : ferriol.calvet@irbbarcelona.org
+Author  : Marta Huertas (@m-huertasp)
+Email   : marta.huertas@irbbarcelona.org
 """
 
 import logging
+from collections.abc import Callable
 
 import click
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
 from read_utils import custom_na_values
 from utils import contexts_formatted
 from utils_filter import load_filter_criteria
 from utils_plot import plots_general_config
 
-# Logging
 logging.basicConfig(
-    format="%(asctime)s | %(levelname)s | %(name)s - %(message)s", level=logging.DEBUG, datefmt="%m/%d/%Y %I:%M:%S %p"
+    format="%(asctime)s | %(levelname)s | %(name)s - %(message)s", level=logging.INFO, datefmt="%m/%d/%Y %I:%M:%S %p"
 )
 LOG = logging.getLogger("compare_pre_post_filtering")
 
-# Default prefix for every file produced by this script (overridable with --output-prefix)
 DEFAULT_OUTPUT_PREFIX = "prepost"
 
-# Columns used to describe a mutation in the exported tables
-VARIANT_DETAIL_COLUMNS = [
-    "SAMPLE_ID",
-    "MUT_ID",
+KEY = ["SAMPLE_ID", "MUT_ID"]  # identifies a call
+NOT_COVERED = "not_covered"  # FILTER tag of the calls outside the consensus panel
+NOT_COVERED_COLUMN = f"FILTER.{NOT_COVERED}"
+HOTSPOT_COLUMN = "HOTSPOT_NAME"  # only present with --hotspots_annotation
+
+REQUIRED_COLUMNS = KEY + [
+    NOT_COVERED_COLUMN,
+    "canonical_SYMBOL",
+    "canonical_Consequence_broader",
+    "CONTEXT_MUT",
+    "VAF",
+    "VAF_AM",
+]
+
+DETAIL_COLUMNS = [
     "CHROM",
     "POS",
     "REF",
@@ -62,55 +86,58 @@ VARIANT_DETAIL_COLUMNS = [
     "DEPTH_AM",
     "ALT_DEPTH_AM",
     "FILTER",
+    HOTSPOT_COLUMN,
 ]
 
-# Optional columns: only present when the corresponding annotation was requested
-OPTIONAL_DETAIL_COLUMNS = ["HOTSPOT_NAME"]
+# repetitive text columns, read as categories to keep the 1M+ row MAFs small in memory
+CATEGORY_COLUMNS = [
+    "SAMPLE_ID",
+    "CHROM",
+    "REF",
+    "ALT",
+    "CONTEXT_MUT",
+    "canonical_SYMBOL",
+    "canonical_Consequence_broader",
+    "canonical_Consequence_single",
+    "canonical_Protein_position",
+    "canonical_Amino_acids",
+    "FILTER",
+    HOTSPOT_COLUMN,
+]
 
-# Column flagging mutations outside the consensus panel
-NOT_COVERED_COLUMN = "FILTER.not_covered"
+STATUSES = ["pass", "filtered", "removed_other", "not_covered"]
+REMOVED = ["filtered", "removed_other"]
 
-# Column holding the hotspot name (only when --hotspots-annotation is enabled)
-HOTSPOT_COLUMN = "HOTSPOT_NAME"
+# columns of <prefix>.hotspots_removed.tsv, when present
+HOTSPOT_TABLE_COLUMNS = KEY + [
+    HOTSPOT_COLUMN,
+    "canonical_SYMBOL",
+    "STATUS",
+    "CRITERIA",
+    "INCONSISTENT",
+    "VAF",
+    "VAF_AM",
+    "DEPTH",
+    "ALT_DEPTH",
+]
+
+STATUS_COLORS = {
+    "pass": "#8C8C8C",
+    "removed": "#C44E52",
+    "removed_other": "#8172B3",
+    "not_covered": "#DD8452",
+    "total": "#4C72B0",
+}
 
 
-def _output_name(prefix, suffix):
-    """Build an output filename from the `--output-prefix` value and a suffix."""
-    return f"{prefix}.{suffix}" if prefix else suffix
-
-
-def _existing_columns(df, columns):
-    """Return the subset of `columns` that are actually present in `df`."""
-    return [column for column in columns if column in df.columns]
-
-
-def _write_table(df, filename):
-    """Write `df` as a TSV file in the current working directory."""
-    df.to_csv(filename, sep="\t", index=False)
-    LOG.info("Written %s (%d rows)", filename, len(df))
-
-
-def _save_figure(fig, target):
+def load_mafs(
+    maf_path: str, somatic_maf_path: str, filter_list: list[str]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Save `fig` and close it.
+    Read the columns used by this script from the pre-filter MAF, and the calls of the post-filter MAF.
 
-    `target` can be either a filename (the figure is written as a PDF in the current
-    working directory) or a :class:`matplotlib.backends.backend_pdf.PdfPages` object
-    (the figure is appended as a new page).
-    """
-    if isinstance(target, PdfPages):
-        target.savefig(fig, bbox_inches="tight")
-        plt.close(fig)
-        return
-
-    fig.savefig(target, bbox_inches="tight")
-    plt.close(fig)
-    LOG.info("Written %s", target)
-
-
-def data_loading(maf_path, somatic_maf_path):
-    """
-    Load the pre-filter and the post-filter MAF files.
+    Only the `REQUIRED_COLUMNS`, `DETAIL_COLUMNS` and `FILTER.<criterion>` columns are read: the full
+    pre-filter MAF has over 150 columns and does not fit in a few GB for a large cohort.
 
     Parameters
     ----------
@@ -118,716 +145,552 @@ def data_loading(maf_path, somatic_maf_path):
         Path to the pre-filter MAF (`all_samples.filtered.tsv.gz`).
     somatic_maf_path : str
         Path to the post-filter somatic MAF (`all_samples.somatic.mutations.tsv`).
-
-    Returns
-    -------
-    tuple of pandas.DataFrame
-        The pre-filter and the post-filter dataframes.
-    """
-    maf_df = pd.read_table(maf_path, na_values=custom_na_values)
-    LOG.info("Pre-filter MAF: %s mutations x %s columns", *maf_df.shape)
-
-    somatic_maf_df = pd.read_table(somatic_maf_path, na_values=custom_na_values)
-    LOG.info("Post-filter MAF: %s mutations x %s columns", *somatic_maf_df.shape)
-
-    return maf_df, somatic_maf_df
-
-
-def prepare_pre_filter(maf_df):
-    """
-    Prepare the pre-filter dataframe.
-
-    Mutations outside the consensus panel (`FILTER.not_covered`) are removed first,
-    so that the pre/post comparison only accounts for the filtering criteria and not
-    for the panel design. Two helper columns are added:
-
-    * `MUT`: the nucleotide change (e.g. `A>C`) extracted from `CONTEXT_MUT`.
-    * `VAF_AM-VAF`: the difference between the two VAF estimates.
-
-    Parameters
-    ----------
-    maf_df : pandas.DataFrame
-        The pre-filter MAF.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The pre-filter MAF without the mutations outside the consensus panel.
-    """
-    n_before = len(maf_df)
-
-    if NOT_COVERED_COLUMN in maf_df.columns:
-        maf_df = maf_df[~maf_df[NOT_COVERED_COLUMN].fillna(False)].reset_index(drop=True)
-        LOG.info(
-            "Removed %d mutations outside the consensus panel (%d remaining)",
-            n_before - len(maf_df),
-            len(maf_df),
-        )
-    else:
-        LOG.warning("Column %s not found, the panel impact cannot be computed", NOT_COVERED_COLUMN)
-
-    if "CONTEXT_MUT" in maf_df.columns:
-        maf_df["MUT"] = maf_df["CONTEXT_MUT"].apply(lambda x: f"{x[1]}>{x[-1]}" if isinstance(x, str) and len(x) > 1 else "-")
-
-    if {"VAF", "VAF_AM"}.issubset(maf_df.columns):
-        maf_df["VAF_AM-VAF"] = maf_df["VAF_AM"] - maf_df["VAF"]
-
-    return maf_df
-
-
-def panel_impact(maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Report how many mutations are filtered out because they are not in the consensus panel.
-
-    Parameters
-    ----------
-    maf_df : pandas.DataFrame
-        The raw pre-filter MAF.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Outputs
-    -------
-    `<prefix>.panel_impact.tsv`
-        Counts of covered / not covered mutations.
-    `<prefix>.panel_impact.pdf`
-        Pie chart of the covered / not covered proportions.
-    `<prefix>.not_covered.hotspots.tsv`
-        Hotspot mutations outside the consensus panel (only when `HOTSPOT_NAME` is available).
-    """
-    if NOT_COVERED_COLUMN not in maf_df.columns:
-        LOG.warning("Skipping the panel impact analysis: %s not found", NOT_COVERED_COLUMN)
-        return
-
-    not_covered = maf_df[NOT_COVERED_COLUMN].fillna(False).astype(bool)
-    counts = not_covered.map({True: "Not covered", False: "Covered"}).value_counts().rename_axis("PANEL_STATUS").reset_index(name="COUNT")
-    counts["PROPORTION"] = counts["COUNT"] / counts["COUNT"].sum()
-    _write_table(counts, _output_name(prefix, "panel_impact.tsv"))
-
-    fig, ax = plt.subplots(figsize=(4, 4))
-    ax.pie(
-        counts["COUNT"],
-        labels=counts["PANEL_STATUS"],
-        autopct="%1.1f%%",
-        colors=["#4C72B0", "#C44E52"],
-        textprops={"fontsize": plots_general_config["annots_fontsize"]},
-    )
-    ax.set_title(f"Mutations outside the consensus panel (n={int(counts['COUNT'].sum())})", fontsize=plots_general_config["title_fontsize"])
-    _save_figure(fig, _output_name(prefix, "panel_impact.pdf"))
-
-    if HOTSPOT_COLUMN in maf_df.columns:
-        not_covered_hotspots = (
-            maf_df.loc[not_covered & maf_df[HOTSPOT_COLUMN].notna(), HOTSPOT_COLUMN]
-            .value_counts()
-            .rename_axis(HOTSPOT_COLUMN)
-            .reset_index(name="COUNT")
-        )
-        _write_table(not_covered_hotspots.head(40), _output_name(prefix, "not_covered.hotspots.tsv"))
-    else:
-        LOG.info("Column %s not found, skipping the hotspot report for not covered mutations", HOTSPOT_COLUMN)
-
-
-def pre_post_overlap(maf_df, somatic_maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Compute the overlap between the pre-filter and the post-filter mutations.
-
-    A mutation is identified by the `(SAMPLE_ID, MUT_ID)` pair. Each pair is labelled
-    as `pre-filter` and/or `post-filter`, and its `status` is:
-
-    * `pass`: present in both the pre-filter and the post-filter sets.
-    * `filtered`: present only in the pre-filter set.
-
-    Parameters
-    ----------
-    maf_df : pandas.DataFrame
-        The pre-filter MAF (already cleaned with :func:`prepare_pre_filter`).
-    somatic_maf_df : pandas.DataFrame
-        The post-filter somatic MAF.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    tuple of pandas.DataFrame
-        `(overlap_df, mutation_status_df)` where `overlap_df` has one row per
-        `(SAMPLE_ID, MUT_ID)` pair and `mutation_status_df` has one row per `MUT_ID`
-        with the comma-joined statuses observed across samples.
-    """
-    pre = maf_df[["SAMPLE_ID", "MUT_ID"]].copy()
-    pre["group"] = "pre-filter"
-
-    post = somatic_maf_df[["SAMPLE_ID", "MUT_ID"]].copy()
-    post["group"] = "post-filter"
-
-    overlap_df = pre.merge(post, on=["SAMPLE_ID", "MUT_ID"], how="outer", suffixes=("pre", "post"))
-    overlap_df["status"] = np.where(
-        overlap_df["grouppre"].notna() & overlap_df["grouppost"].isna(),
-        "filtered",
-        "pass",
-    )
-    overlap_df = (
-        overlap_df[["SAMPLE_ID", "MUT_ID", "status"]]
-        .sort_values(["MUT_ID", "SAMPLE_ID"])
-        .reset_index(drop=True)
-    )
-
-    LOG.info(
-        "Pre/post overlap: %d mutations kept, %d filtered out",
-        int((overlap_df["status"] == "pass").sum()),
-        int((overlap_df["status"] == "filtered").sum()),
-    )
-
-    mutation_status_df = (
-        overlap_df.groupby("MUT_ID")["status"]
-        .agg(lambda x: ",".join(sorted(set(x))))
-        .rename("status")
-        .reset_index()
-        .sort_values("MUT_ID")
-        .reset_index(drop=True)
-    )
-
-    _write_table(overlap_df, _output_name(prefix, "overlap.tsv"))
-    _write_table(mutation_status_df, _output_name(prefix, "mutation_status.tsv"))
-
-    return overlap_df, mutation_status_df
-
-
-def inconsistent_filtering(overlap_df, mutation_status_df, maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Report the mutations that are filtered out in some samples but kept in others.
-
-    A mutation is inconsistent when its `status` across samples is `filtered,pass`.
-    For those mutations the function also reports which filter criteria flagged them.
-
-    Parameters
-    ----------
-    overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
-    mutation_status_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `MUT_ID`).
-    maf_df : pandas.DataFrame
-        The pre-filter MAF, used to retrieve the mutation details and the `FILTER.*` flags.
     filter_list : list of str
-        The filter criteria, in the order given by `--filters` / `--somatic-filters`.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The inconsistent mutations with their details and the criteria that flagged them.
+        Filter criteria from `load_filter_criteria`, whose `FILTER.<criterion>` columns are read.
     """
-    inconsistent_ids = mutation_status_df.loc[mutation_status_df["status"] == "filtered,pass", "MUT_ID"]
-    LOG.info("Found %d mutations filtered in some samples but kept in others", len(inconsistent_ids))
-
-    detail_columns = _existing_columns(maf_df, VARIANT_DETAIL_COLUMNS + OPTIONAL_DETAIL_COLUMNS)
-    inconsistent_df = (
-        overlap_df[overlap_df["MUT_ID"].isin(inconsistent_ids)]
-        .merge(maf_df[detail_columns].drop_duplicates(), on=["SAMPLE_ID", "MUT_ID"], how="left")
-        .sort_values(["MUT_ID", "SAMPLE_ID"])
-        .reset_index(drop=True)
-    )
-
-    # Which criteria flagged each inconsistent mutation
-    flag_columns = [f"FILTER.{criterion}" for criterion in filter_list if f"FILTER.{criterion}" in maf_df.columns]
-    if flag_columns:
-        flags = maf_df[["SAMPLE_ID", "MUT_ID"] + flag_columns].copy()
-        flags["CRITERIA"] = flags[flag_columns].apply(
-            lambda row: ",".join(column.replace("FILTER.", "") for column in flag_columns if bool(row[column])),
-            axis=1,
-        )
-        flags = flags[["SAMPLE_ID", "MUT_ID", "CRITERIA"]]
-        inconsistent_df = inconsistent_df.merge(flags, on=["SAMPLE_ID", "MUT_ID"], how="left")
-    else:
-        LOG.warning("No FILTER.<criterion> columns found, the criteria breakdown will be empty")
-        inconsistent_df["CRITERIA"] = ""
-
-    _write_table(inconsistent_df, _output_name(prefix, "inconsistent_filtering.tsv"))
-
-    # Breakdown by criteria combination, restricted to the inconsistent mutations
-    criteria_breakdown = (
-        inconsistent_df.groupby(["MUT_ID", "CRITERIA"])
-        .size()
-        .rename("COUNT")
-        .reset_index()
-        .sort_values(["MUT_ID", "COUNT"], ascending=[True, False])
-    )
-    _write_table(criteria_breakdown, _output_name(prefix, "inconsistent_filtering.criteria.tsv"))
-
-    return inconsistent_df
+    header = pd.read_table(maf_path, nrows=0).columns
+    flag_columns = [f"FILTER.{criterion}" for criterion in filter_list]
+    wanted = set(REQUIRED_COLUMNS + DETAIL_COLUMNS + flag_columns)
+    usecols = [column for column in header if column in wanted]
+    dtype = {column: "category" for column in CATEGORY_COLUMNS if column in usecols}
+    dtype |= {column: "boolean" for column in usecols if column.startswith("FILTER.")}
+    dtype["MUT_ID"] = str
+    na_values = {**custom_na_values, HOTSPOT_COLUMN: ["-"]}  # "-" marks the calls that are not at a hotspot
+    pre = pd.read_table(maf_path, na_values=na_values, usecols=usecols, dtype=dtype)
+    post = pd.read_table(somatic_maf_path, na_values=custom_na_values, usecols=KEY, dtype=str)
+    LOG.info("Pre-filter MAF: %d calls, post-filter MAF: %d calls", len(pre), len(post))
+    return pre, post
 
 
-def counts_per_sample(overlap_df, prefix=DEFAULT_OUTPUT_PREFIX):
+def criteria_columns(filter_list: list[str]) -> list[str]:
     """
-    Count the mutations before and after filtering, per sample.
+    Get the `FILTER.<criterion>` column of each filter criterion, `not_covered` excluded.
 
     Parameters
     ----------
-    overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per sample with the pre-filter, post-filter and filtered counts.
-    """
-    counts = (
-        overlap_df.assign(
-            PRE=1,
-            POST=(overlap_df["status"] == "pass").astype(int),
-            FILTERED=(overlap_df["status"] == "filtered").astype(int),
-        )
-        .groupby("SAMPLE_ID")[["PRE", "POST", "FILTERED"]]
-        .sum()
-        .reset_index()
-    )
-    counts["PROPORTION_FILTERED"] = counts["FILTERED"] / counts["PRE"].replace(0, np.nan)
-
-    _write_table(counts, _output_name(prefix, "counts_per_sample.tsv"))
-    return counts
-
-
-def counts_per_gene(overlap_df, maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Count the mutations before and after filtering, per gene.
-
-    Parameters
-    ----------
-    overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
-    maf_df : pandas.DataFrame
-        The pre-filter MAF, used to map each mutation to its gene.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per gene with the pre-filter, post-filter and filtered counts.
-    """
-    if "canonical_SYMBOL" not in maf_df.columns:
-        LOG.warning("Column canonical_SYMBOL not found, skipping the per-gene counts")
-        return pd.DataFrame()
-
-    gene_map = maf_df[["SAMPLE_ID", "MUT_ID", "canonical_SYMBOL"]].drop_duplicates()
-    annotated = overlap_df.merge(gene_map, on=["SAMPLE_ID", "MUT_ID"], how="left")
-
-    counts = (
-        annotated.assign(
-            PRE=1,
-            POST=(annotated["status"] == "pass").astype(int),
-            FILTERED=(annotated["status"] == "filtered").astype(int),
-        )
-        .groupby("canonical_SYMBOL")[["PRE", "POST", "FILTERED"]]
-        .sum()
-        .reset_index()
-        .sort_values("FILTERED", ascending=False)
-    )
-    counts["PROPORTION_FILTERED"] = counts["FILTERED"] / counts["PRE"].replace(0, np.nan)
-
-    _write_table(counts, _output_name(prefix, "counts_per_gene.tsv"))
-    return counts
-
-
-def filtered_hotspots(overlap_df, maf_df, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Report the hotspot mutations that are filtered out.
-
-    Only runs when the `HOTSPOT_NAME` column is available, i.e. when the hotspot
-    annotation was requested (`--hotspots-annotation`).
-
-    Parameters
-    ----------
-    overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
-    maf_df : pandas.DataFrame
-        The pre-filter MAF, used to retrieve the hotspot annotation.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The filtered hotspot mutations with their details.
-    """
-    if HOTSPOT_COLUMN not in maf_df.columns:
-        LOG.info("Column %s not found, skipping the filtered hotspot report", HOTSPOT_COLUMN)
-        return pd.DataFrame()
-
-    detail_columns = _existing_columns(maf_df, VARIANT_DETAIL_COLUMNS + OPTIONAL_DETAIL_COLUMNS)
-    hotspots = maf_df.loc[maf_df[HOTSPOT_COLUMN].notna(), detail_columns].drop_duplicates()
-
-    filtered = (
-        overlap_df[overlap_df["status"] == "filtered"]
-        .merge(hotspots, on=["SAMPLE_ID", "MUT_ID"], how="inner")
-        .sort_values(["MUT_ID", "SAMPLE_ID"])
-        .reset_index(drop=True)
-    )
-    LOG.info("Found %d filtered hotspot mutations", len(filtered))
-
-    _write_table(filtered, _output_name(prefix, "filtered_hotspots.tsv"))
-
-    summary = (
-        filtered.groupby(HOTSPOT_COLUMN).size().rename("FILTERED_COUNT").reset_index().sort_values("FILTERED_COUNT", ascending=False)
-    )
-    _write_table(summary, _output_name(prefix, "filtered_hotspots.summary.tsv"))
-
-    return filtered
-
-
-def _flag_columns(maf_df, filter_list):
-    """Return the `FILTER.<criterion>` columns present in `maf_df`, in `filter_list` order."""
-    return [f"FILTER.{criterion}" for criterion in filter_list if f"FILTER.{criterion}" in maf_df.columns]
-
-
-def sequential_filter_attrition(maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Report how many mutations each filter criterion removes, applied in order.
-
-    The criteria are applied sequentially in the order given by `--filters` and
-    `--somatic-filters`: a mutation removed by an earlier criterion is not counted
-    again for a later one.
-
-    Parameters
-    ----------
-    maf_df : pandas.DataFrame
-        The pre-filter MAF (already cleaned with :func:`prepare_pre_filter`).
     filter_list : list of str
-        The filter criteria, in the order they are applied.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
+        Filter criteria from `load_filter_criteria`, in the order they are applied.
 
-    Returns
-    -------
-    pandas.DataFrame
-        One row per criterion with the number of removed mutations and the remaining count.
+    Raises
+    ------
+    ValueError
+        If no criterion other than `not_covered` is given.
     """
-    flag_columns = _flag_columns(maf_df, filter_list)
-    if not flag_columns:
-        LOG.warning("No FILTER.<criterion> columns found, skipping the sequential attrition analysis")
-        return pd.DataFrame()
+    criteria = [criterion for criterion in filter_list if criterion != NOT_COVERED]
+    if not criteria:
+        raise ValueError("No filter criteria given: check --filters / --somatic-filters")
+    return [f"FILTER.{criterion}" for criterion in criteria]
 
-    remaining = maf_df
+
+def criteria_labels(flags: pd.DataFrame) -> pd.Series:
+    """
+    Name the criteria that flag each call.
+
+    Parameters
+    ----------
+    flags : pandas.DataFrame
+        Boolean `FILTER.<criterion>` columns, one row per call.
+    """
+    names = pd.Index([column.removeprefix("FILTER.") for column in flags.columns])
+    return flags.dot(names + ",").str.rstrip(",")
+
+
+def build_mutation_table(pre: pd.DataFrame, post: pd.DataFrame, filter_list: list[str]) -> pd.DataFrame:
+    """
+    Build the table with one row per call of the pre-filter MAF and its STATUS.
+
+    `pre` is extended in place and returned, so that the 1M+ row table is not copied.
+
+    The STATUS is decided in this order: in the post-filter MAF (`pass`), else flagged `not_covered`
+    (`not_covered`), else flagged by a criterion (`filtered`), else `removed_other`. A call is INCONSISTENT
+    when, inside the panel, its mutation is kept in some samples and removed in others.
+
+    Parameters
+    ----------
+    pre : pandas.DataFrame
+        Pre-filter MAF.
+    post : pandas.DataFrame
+        Calls (`SAMPLE_ID`, `MUT_ID`) of the post-filter MAF.
+    filter_list : list of str
+        Filter criteria from `load_filter_criteria`, in the order they are applied.
+
+    Raises
+    ------
+    ValueError
+        If a `REQUIRED_COLUMNS` column is missing from `pre`, or a call of `post` is not in `pre`.
+    """
+    missing = [column for column in REQUIRED_COLUMNS if column not in pre.columns]
+    if missing:
+        raise ValueError(f"Columns missing from the pre-filter MAF: {missing}")
+
+    post_index = pd.MultiIndex.from_frame(post[KEY])
+    pre_index = pd.MultiIndex.from_frame(pre[KEY])
+    post_only = ~post_index.isin(pre_index)
+    if post_only.any():
+        raise ValueError(f"{int(post_only.sum())} calls of the post-filter MAF are not in the pre-filter MAF")
+
+    flag_columns = criteria_columns(filter_list)
+    mutations = pre
+
+    # expand_filter_column only creates a column for the tags present in the MAF:
+    # a criterion without column flags no call
+    for column in flag_columns + [NOT_COVERED_COLUMN]:
+        mutations[column] = pre[column].fillna(False).astype(bool) if column in pre.columns else False
+    absent = [column for column in flag_columns if column not in pre.columns]
+    if absent:
+        LOG.info("No call is flagged by %s", ", ".join(absent))
+
+    flags = mutations[flag_columns]
+    mutations["N_CRITERIA"] = flags.sum(axis=1)
+    mutations["CRITERIA"] = criteria_labels(flags)
+    mutations["STATUS"] = np.select(
+        [pre_index.isin(post_index), mutations[NOT_COVERED_COLUMN], mutations["N_CRITERIA"] > 0],
+        ["pass", "not_covered", "filtered"],
+        default="removed_other",
+    )
+
+    in_panel = mutations["STATUS"] != "not_covered"
+    kept_ids = mutations.loc[mutations["STATUS"] == "pass", "MUT_ID"].unique()
+    removed_ids = mutations.loc[mutations["STATUS"].isin(REMOVED), "MUT_ID"].unique()
+    mutations["INCONSISTENT"] = in_panel & mutations["MUT_ID"].isin(kept_ids) & mutations["MUT_ID"].isin(removed_ids)
+
+    LOG.info("Calls per status: %s", mutations["STATUS"].value_counts().to_dict())
+    return mutations
+
+
+def count_summary(mutations: pd.DataFrame, level: str, by: str | None = None) -> pd.DataFrame:
+    """
+    Count the calls before and after filtering, for the whole cohort or per value of a column.
+
+    PRE counts the calls inside the consensus panel only: those outside it are counted apart, in NOT_COVERED.
+
+    Parameters
+    ----------
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`.
+    level : str
+        Value of the LEVEL column, e.g. `"sample"`.
+    by : str, optional
+        Column to group by, e.g. `"SAMPLE_ID"`. When omitted, one row `"all"` for the whole cohort.
+    """
+    keys = mutations[by] if by else pd.Series("all", index=mutations.index)
+    counts = pd.crosstab(keys, mutations["STATUS"]).reindex(columns=STATUSES, fill_value=0)
+    counts.columns = [status.upper() for status in STATUSES]
+    counts = counts.rename(columns={"PASS": "POST"})
+    counts.insert(0, "PRE", counts["POST"] + counts["FILTERED"] + counts["REMOVED_OTHER"])
+
+    counts["PROPORTION_REMOVED"] = (counts["FILTERED"] + counts["REMOVED_OTHER"]) / counts["PRE"].replace(0, np.nan)
+    return counts.rename_axis("KEY").reset_index().assign(LEVEL=level)
+
+
+def criteria_summary(mutations: pd.DataFrame, flag_columns: list[str]) -> pd.DataFrame:
+    """
+    Measure the impact of each filter criterion on the calls inside the consensus panel.
+
+    Parameters
+    ----------
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`.
+    flag_columns : list of str
+        `FILTER.<criterion>` columns from `criteria_columns`, in the order the criteria are applied.
+    """
+    flags = mutations.loc[mutations["STATUS"] != "not_covered", flag_columns]
+    only_one = flags.sum(axis=1) == 1
+    remaining = pd.Series(True, index=flags.index)
+
     records = []
     for order, column in enumerate(flag_columns, start=1):
-        flagged = remaining[column].fillna(False).astype(bool)
-        removed = int(flagged.sum())
-        remaining = remaining[~flagged]
+        removed = remaining & flags[column]
+        remaining &= ~flags[column]
         records.append(
             {
                 "ORDER": order,
-                "CRITERION": column.replace("FILTER.", ""),
-                "REMOVED": removed,
-                "REMAINING": len(remaining),
+                "CRITERION": column.removeprefix("FILTER."),
+                "FLAGGED": int(flags[column].sum()),
+                "REMOVED": int(removed.sum()),
+                "REMAINING": int(remaining.sum()),
+                "PROPORTION_REMOVED": removed.sum() / len(flags) if len(flags) else np.nan,
+                "ONLY_THIS": int((flags[column] & only_one).sum()),
             }
         )
-        LOG.info("Criterion %d (%s): %d mutations removed, %d remaining", order, column, removed, len(remaining))
+    return pd.DataFrame(records)
 
-    attrition_df = pd.DataFrame(records)
-    attrition_df["PROPORTION_REMOVED"] = attrition_df["REMOVED"] / len(maf_df) if len(maf_df) else np.nan
-    _write_table(attrition_df, _output_name(prefix, "sequential_attrition.tsv"))
 
-    fig, ax = plt.subplots(figsize=(max(4, 0.45 * len(attrition_df) + 2), 3))
-    bars = ax.bar(
-        attrition_df["CRITERION"].astype(str),
-        attrition_df["REMOVED"],
-        color="#4C72B0",
+def build_counts_table(mutations: pd.DataFrame) -> pd.DataFrame:
+    """
+    Stack the cohort, sample and gene counts in one table.
+
+    Parameters
+    ----------
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`.
+    """
+    genes = count_summary(mutations, "gene", "canonical_SYMBOL")
+    removed = genes["FILTERED"] + genes["REMOVED_OTHER"]
+    genes = genes.loc[removed.sort_values(ascending=False, kind="stable").index]  # ties stay alphabetical
+
+    counts = pd.concat(
+        [count_summary(mutations, "cohort"), count_summary(mutations, "sample", "SAMPLE_ID"), genes],
+        ignore_index=True,
     )
-    ax.set_xlabel("Filter criterion", fontsize=plots_general_config["xlabel_fontsize"])
-    ax.set_ylabel("Mutations removed", fontsize=plots_general_config["ylabel_fontsize"])
-    ax.set_title(
-        f"Sequential filter attrition (n={len(maf_df)} mutations)",
-        fontsize=plots_general_config["title_fontsize"],
+    columns = ["LEVEL", "KEY", "PRE", "POST", "FILTERED", "REMOVED_OTHER", "NOT_COVERED", "PROPORTION_REMOVED"]
+    return counts[columns]
+
+
+def removed_hotspot_calls(mutations: pd.DataFrame) -> pd.DataFrame:
+    """
+    List the calls at a hotspot that are removed, whatever the reason (criterion, other, outside the panel).
+
+    Parameters
+    ----------
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`, with a `HOTSPOT_NAME` column.
+    """
+    calls = mutations[mutations[HOTSPOT_COLUMN].notna() & (mutations["STATUS"] != "pass")]
+    columns = [column for column in HOTSPOT_TABLE_COLUMNS if column in calls.columns]
+    return calls[columns].sort_values(["SAMPLE_ID", HOTSPOT_COLUMN, "MUT_ID"]).reset_index(drop=True)
+
+
+def _append(pdf: PdfPages, fig: Figure) -> None:
+    """
+    Append a figure to the report and close it.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    fig : matplotlib.figure.Figure
+        Figure to append.
+    """
+    pdf.savefig(fig, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_call_flow(pdf: PdfPages, counts: pd.DataFrame, criteria: pd.DataFrame) -> None:
+    """
+    Plot where the calls go: outside the panel, removed by each criterion in order, removed otherwise, kept.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    counts : pandas.DataFrame
+        Table from `build_counts_table`; its cohort row is used.
+    criteria : pandas.DataFrame
+        Table from `criteria_summary`.
+    """
+    cohort = counts[counts["LEVEL"] == "cohort"].iloc[0]
+    criteria = criteria.sort_values("ORDER")
+
+    labels = ["All calls", "Outside the panel"] + [f"Removed by {name}" for name in criteria["CRITERION"]]
+    labels += ["Removed (no criterion)", "Kept"]
+    values = [cohort["PRE"] + cohort["NOT_COVERED"], cohort["NOT_COVERED"]] + criteria["REMOVED"].tolist()
+    values += [cohort["REMOVED_OTHER"], cohort["POST"]]
+    colors = [STATUS_COLORS["total"], STATUS_COLORS["not_covered"]] + [STATUS_COLORS["removed"]] * len(criteria)
+    colors += [STATUS_COLORS["removed"], STATUS_COLORS["pass"]]
+
+    fig, ax = plt.subplots(figsize=(6, 0.35 * len(labels) + 1))
+    bars = ax.barh(labels, values, color=colors)
+    ax.invert_yaxis()
+    ax.bar_label(bars, fmt="{:,.0f}", fontsize=plots_general_config["annots_fontsize"], padding=2)
+    ax.set_xlabel("Calls", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_title("Where the calls go (criteria applied in order)", fontsize=plots_general_config["title_fontsize"])
+    ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+    _append(pdf, fig)
+
+
+def plot_outside_panel(pdf: PdfPages, mutations: pd.DataFrame) -> None:
+    """
+    Plot the consequence types of the calls outside the consensus panel next to those inside it.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`.
+    """
+    panel = np.where(mutations["STATUS"] == "not_covered", "Outside the panel", "Inside the panel")
+    consequences = mutations["canonical_Consequence_broader"].astype(object).fillna("unknown")
+    proportions = pd.crosstab(panel, consequences, normalize="index")
+    totals = pd.Series(panel).value_counts()
+
+    fig, ax = plt.subplots(figsize=(7, 2.5))
+    proportions.plot(kind="barh", stacked=True, ax=ax, colormap="tab20", width=0.7)
+    ax.set_yticks(range(len(proportions)), [f"{name} (n={totals[name]})" for name in proportions.index])
+    ax.set_xlabel("Proportion of calls", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_ylabel("")
+    ax.set_xlim(0, 1)
+    ax.set_title("Consequence of the calls inside and outside the panel", fontsize=plots_general_config["title_fontsize"])
+    ax.legend(fontsize=plots_general_config["legend_fontsize"], bbox_to_anchor=(1.01, 1), loc="upper left")
+    ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+    _append(pdf, fig)
+
+
+def plot_removed_hotspots(pdf: PdfPages, mutations: pd.DataFrame, removed_hotspots: pd.DataFrame) -> None:
+    """
+    Plot the hotspot calls removed in each sample, stacked by reason; samples with none are shown at 0.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`, used for the list of samples.
+    removed_hotspots : pandas.DataFrame
+        Table from `removed_hotspot_calls`.
+    """
+    samples = sorted(set(mutations["SAMPLE_ID"].dropna()))
+    reasons = [
+        ("filtered", "Removed by a criterion", STATUS_COLORS["removed"]),
+        ("removed_other", "Removed (no criterion)", STATUS_COLORS["removed_other"]),
+        ("not_covered", "Outside the panel", STATUS_COLORS["not_covered"]),
+    ]
+    counts = pd.crosstab(removed_hotspots["SAMPLE_ID"].astype(str), removed_hotspots["STATUS"])
+    counts = counts.reindex(index=samples, columns=[status for status, _, _ in reasons], fill_value=0)
+
+    positions = np.arange(len(samples))
+    bottom = np.zeros(len(samples))
+    fig, ax = plt.subplots(figsize=(max(6, 0.12 * len(samples) + 2), 4))
+    for status, label, color in reasons:
+        ax.bar(positions, counts[status], bottom=bottom, width=0.8, color=color, label=label)
+        bottom += counts[status].values
+    ax.set_xticks(positions, samples, rotation=90)
+    ax.set_xlim(-0.6, len(samples) - 0.4)
+    ax.set_xlabel("Sample", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_ylabel("Hotspot mutations removed", fontsize=plots_general_config["ylabel_fontsize"])
+    ax.set_title(f"Hotspot mutations removed per sample (n={int(bottom.sum())})",
+                 fontsize=plots_general_config["title_fontsize"])
+    ax.tick_params(axis="x", labelsize=plots_general_config["xticks_fontsize"])
+    ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
+    ax.legend(fontsize=plots_general_config["legend_fontsize"])
+    _append(pdf, fig)
+
+
+def plot_filter_overlap(
+    pdf: PdfPages, mutations: pd.DataFrame, criteria: pd.DataFrame, flag_columns: list[str]
+) -> None:
+    """
+    Plot the calls flagged by each pair of criteria, and the calls flagged by one criterion only.
+
+    Criteria that flag no call are left out; nothing is appended when no criterion flags a call.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`.
+    criteria : pandas.DataFrame
+        Table from `criteria_summary`.
+    flag_columns : list of str
+        `FILTER.<criterion>` columns from `criteria_columns`, in the order the criteria are applied.
+    """
+    flag_columns = [column for column in flag_columns if mutations[column].any()]
+    if not flag_columns:
+        return
+    flags = mutations.loc[mutations["STATUS"] != "not_covered", flag_columns].astype(int)
+    names = [column.removeprefix("FILTER.") for column in flag_columns]
+    shared = pd.DataFrame(flags.T.values @ flags.values, index=names, columns=names)
+    criteria = criteria.set_index("CRITERION").loc[names]
+
+    fig, (ax_heat, ax_bar) = plt.subplots(
+        1, 2, figsize=(0.5 * len(names) + 8, 0.4 * len(names) + 2), gridspec_kw={"width_ratios": [3, 2]}
     )
+    sns.heatmap(shared, annot=True, fmt="d", cmap="Blues", cbar=False, ax=ax_heat,
+                annot_kws={"fontsize": plots_general_config["annots_fontsize"]})
+    ax_heat.set_title("Calls flagged by both criteria", fontsize=plots_general_config["title_fontsize"])
+    ax_heat.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+
+    positions = np.arange(len(names))
+    for offset, column, color, label in [
+        (-0.2, "FLAGGED", STATUS_COLORS["total"], "Flagged"),
+        (0.2, "ONLY_THIS", STATUS_COLORS["removed"], "Only this criterion"),
+    ]:
+        bars = ax_bar.barh(positions + offset, criteria[column], height=0.4, color=color, label=label)
+        # small bars can be invisible next to the largest ones: the count says what they hold
+        ax_bar.bar_label(bars, fmt="{:,.0f}", fontsize=plots_general_config["annots_fontsize"], padding=2)
+    ax_bar.margins(x=0.15)  # room for the labels of the longest bars
+    ax_bar.set_yticks(positions, names)
+    ax_bar.invert_yaxis()
+    ax_bar.set_xlabel("Calls", fontsize=plots_general_config["xlabel_fontsize"])
+    ax_bar.set_title("Calls flagged", fontsize=plots_general_config["title_fontsize"])
+    ax_bar.legend(fontsize=plots_general_config["legend_fontsize"])
+    ax_bar.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+    fig.tight_layout()
+    _append(pdf, fig)
+
+
+def _valid_vaf(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Keep the calls with a positive VAF and VAF_AM and add the VAF distortion columns.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Calls with `VAF` and `VAF_AM` columns.
+    """
+    df = df.dropna(subset=["VAF", "VAF_AM"])
+    df = df[(df["VAF"] > 0) & (df["VAF_AM"] > 0)].copy()
+    df["log_VAF_distortion"] = np.log(df["VAF_AM"] / df["VAF"])
+    df["VAF_AM-VAF"] = df["VAF_AM"] - df["VAF"]
+    return df
+
+
+def _context_panel(ax: Axes, df: pd.DataFrame, y: str, plot: Callable, color: str, ylabel: str, title: str) -> None:
+    """
+    Draw the distribution of a value per trinucleotide context, with every call as a dot.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to draw on.
+    df : pandas.DataFrame
+        Calls from `_valid_vaf`.
+    y : str
+        Column to plot, e.g. `"log_VAF_distortion"`.
+    plot : callable
+        `seaborn.violinplot` or `seaborn.boxplot`.
+    color : str
+        Fill colour of the violins or boxes.
+    ylabel : str
+        Y-axis label.
+    title : str
+        Axes title.
+    """
+    contexts = [context for context in contexts_formatted if context in set(df["CONTEXT_MUT"])]
+    df = df[df["CONTEXT_MUT"].isin(contexts)]
+    style = {"cut": 0} if plot is sns.violinplot else {"fliersize": 0}
+    plot(data=df, x="CONTEXT_MUT", y=y, order=contexts, ax=ax, color=color, linewidth=0.3, **style)
+    sns.stripplot(data=df, x="CONTEXT_MUT", y=y, order=contexts, ax=ax, color="black", size=1, alpha=0.3,
+                  rasterized=True)
+    ax.axhline(0, color="black", linestyle="--", linewidth=0.5)
+    ax.set_xlabel("Trinucleotide context", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_ylabel(ylabel, fontsize=plots_general_config["ylabel_fontsize"])
+    ax.set_title(title, fontsize=plots_general_config["title_fontsize"])
     ax.tick_params(axis="x", rotation=90, labelsize=plots_general_config["xticks_fontsize"])
     ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
-    ax.bar_label(bars, fontsize=plots_general_config["annots_fontsize"], padding=2)
-    _save_figure(fig, _output_name(prefix, "sequential_attrition.pdf"))
-
-    return attrition_df
 
 
-def criteria_overlap(maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFIX):
+def plot_vaf_distortion(
+    pdf: PdfPages, removed: pd.DataFrame, title: str, kept: pd.DataFrame | None = None, distortion_threshold: float = 3
+) -> None:
     """
-    Report how many filter criteria flag the same mutation.
+    Plot the VAF distortion of a set of calls in three panels.
+
+    1. `VAF` vs `VAF_AM` on log-log axes, over the kept calls when given, with the identity line and the
+       `distortion_threshold` fold-change lines.
+    2. log(VAF_AM / VAF) per trinucleotide context (violins).
+    3. VAF_AM - VAF per trinucleotide context (boxes).
 
     Parameters
     ----------
-    maf_df : pandas.DataFrame
-        The pre-filter MAF (already cleaned with :func:`prepare_pre_filter`).
-    filter_list : list of str
-        The filter criteria, in the order they are applied.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per mutation with the number of criteria that flagged it and their names.
-    """
-    flag_columns = _flag_columns(maf_df, filter_list)
-    if not flag_columns:
-        LOG.warning("No FILTER.<criterion> columns found, skipping the criteria overlap analysis")
-        return pd.DataFrame()
-
-    flags = maf_df[["SAMPLE_ID", "MUT_ID"] + flag_columns].copy()
-    flags["N_CRITERIA"] = flags[flag_columns].fillna(False).astype(bool).sum(axis=1)
-    flags["CRITERIA"] = flags[flag_columns].apply(
-        lambda row: ",".join(column.replace("FILTER.", "") for column in flag_columns if bool(row[column])),
-        axis=1,
-    )
-
-    flagged = (
-        flags[flags["N_CRITERIA"] > 0]
-        .sort_values(["MUT_ID", "SAMPLE_ID"])
-        .reset_index(drop=True)
-    )
-    LOG.info(
-        "Criteria overlap: %d mutations flagged, %d by more than one criterion",
-        len(flagged),
-        int((flagged["N_CRITERIA"] > 1).sum()),
-    )
-
-    _write_table(flagged, _output_name(prefix, "criteria_overlap.tsv"))
-
-    distribution = (
-        flagged["N_CRITERIA"].value_counts().sort_index().rename_axis("N_CRITERIA").reset_index(name="COUNT")
-    )
-    _write_table(distribution, _output_name(prefix, "criteria_overlap.distribution.tsv"))
-
-    fig, ax = plt.subplots(figsize=(4, 3))
-    bars = ax.bar(
-        distribution["N_CRITERIA"].astype(str),
-        distribution["COUNT"],
-        color="#C44E52",
-    )
-    ax.set_xlabel("Number of criteria flagging the mutation", fontsize=plots_general_config["xlabel_fontsize"])
-    ax.set_ylabel("Mutations", fontsize=plots_general_config["ylabel_fontsize"])
-    ax.set_title(
-        f"Criteria overlap (n={len(flagged)} flagged mutations)",
-        fontsize=plots_general_config["title_fontsize"],
-    )
-    ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
-    ax.bar_label(bars, fontsize=plots_general_config["annots_fontsize"], padding=2)
-    _save_figure(fig, _output_name(prefix, "criteria_overlap.pdf"))
-
-    return flagged
-
-
-def plot_vaf_distortion(maf_df, title, target, distortion_threshold=3):
-    """
-    Plot the VAF distortion of a set of mutations.
-
-    Three panels are produced:
-
-    1. `VAF` vs `VAF_AM` on a log-log scale, with the identity line and the
-       `distortion_threshold` fold-change boundaries.
-    2. Violin + strip plot of `log_VAF_distortion` per trinucleotide context.
-    3. Box + strip plot of `VAF_AM-VAF` per trinucleotide context.
-
-    Parameters
-    ----------
-    maf_df : pandas.DataFrame
-        The mutations to plot. Must contain `VAF` and `VAF_AM`.
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    removed : pandas.DataFrame
+        Calls to plot (removed calls, or calls flagged by one criterion).
     title : str
-        Title of the figure.
-    target : str or PdfPages
-        Either the path of the PDF file to write, or a `PdfPages` object to append a page to.
+        Figure title; the number of plotted calls is added to it.
+    kept : pandas.DataFrame, optional
+        Kept calls, drawn in grey behind `removed` in the first panel.
     distortion_threshold : float, optional
-        Fold-change used to draw the distortion boundaries, by default 3.
+        Fold change of the dotted lines in the first panel.
     """
-    required = {"VAF", "VAF_AM"}
-    if not required.issubset(maf_df.columns):
-        LOG.warning("Columns %s not found, skipping the VAF distortion plot", sorted(required))
+    removed = _valid_vaf(removed)
+    if removed.empty:
+        LOG.info("No calls with valid VAF/VAF_AM for '%s', no figure", title)
         return
-
-    plot_df = maf_df.dropna(subset=["VAF", "VAF_AM"]).copy()
-    plot_df = plot_df[(plot_df["VAF"] > 0) & (plot_df["VAF_AM"] > 0)]
-    if plot_df.empty:
-        LOG.warning("No valid VAF/VAF_AM values for '%s', skipping the plot", title)
-        return
-
-    plot_df["VAF_distortion"] = plot_df["VAF_AM"] / plot_df["VAF"]
-    plot_df["log_VAF_distortion"] = np.log(plot_df["VAF_distortion"])
-    plot_df["VAF_AM-VAF"] = plot_df["VAF_AM"] - plot_df["VAF"]
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
-    fig.suptitle(f"{title} (n={len(plot_df)})", fontsize=plots_general_config["title_fontsize"])
+    fig.suptitle(f"{title} (n={len(removed)})", fontsize=plots_general_config["title_fontsize"])
 
-    # Panel 1: VAF vs VAF_AM
     ax = axes[0]
-    ax.scatter(plot_df["VAF"], plot_df["VAF_AM"], s=3, alpha=0.2, color="#4C72B0")
-    limits = [
-        min(plot_df["VAF"].min(), plot_df["VAF_AM"].min()),
-        max(plot_df["VAF"].max(), plot_df["VAF_AM"].max()),
-    ]
+    plotted = [removed]
+    if kept is not None:
+        kept = _valid_vaf(kept)
+        plotted.append(kept)
+        ax.scatter(kept["VAF"], kept["VAF_AM"], s=3, alpha=0.2, color=STATUS_COLORS["pass"],
+                   label=f"Kept (n={len(kept)})", rasterized=True)
+    ax.scatter(removed["VAF"], removed["VAF_AM"], s=3, alpha=0.4, color=STATUS_COLORS["removed"],
+               label=f"Removed (n={len(removed)})", rasterized=True)
+    values = pd.concat([df[["VAF", "VAF_AM"]] for df in plotted])
+    limits = [values.min().min(), values.max().max()]
     ax.plot(limits, limits, color="black", linestyle="--", linewidth=0.7, label="VAF = VAF_AM")
-    ax.plot(limits, [value * distortion_threshold for value in limits], color="red", linestyle=":", linewidth=0.7, label=f"{distortion_threshold}x")
+    ax.plot(limits, [value * distortion_threshold for value in limits], color="red", linestyle=":", linewidth=0.7,
+            label=f"{distortion_threshold}x")
     ax.plot(limits, [value / distortion_threshold for value in limits], color="red", linestyle=":", linewidth=0.7)
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("VAF", fontsize=plots_general_config["xlabel_fontsize"])
     ax.set_ylabel("VAF_AM", fontsize=plots_general_config["ylabel_fontsize"])
-    ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+    ax.tick_params(which="both", labelsize=plots_general_config["xyticks_fontsize"])
     ax.legend(fontsize=plots_general_config["legend_fontsize"], loc="upper left")
 
-    # Panels 2 and 3: per-context distributions
-    if "CONTEXT_MUT" in plot_df.columns:
-        present_contexts = [context for context in contexts_formatted if context in set(plot_df["CONTEXT_MUT"])]
-        ordered = plot_df[plot_df["CONTEXT_MUT"].isin(present_contexts)]
-
-        ax = axes[1]
-        sns.violinplot(
-            data=ordered,
-            x="CONTEXT_MUT",
-            y="log_VAF_distortion",
-            order=present_contexts,
-            ax=ax,
-            color="#4C72B0",
-            cut=0,
-            linewidth=0.3,
-        )
-        sns.stripplot(
-            data=ordered,
-            x="CONTEXT_MUT",
-            y="log_VAF_distortion",
-            order=present_contexts,
-            ax=ax,
-            color="black",
-            size=1,
-            alpha=0.3,
-        )
-        ax.axhline(0, color="black", linestyle="--", linewidth=0.5)
-        ax.set_xlabel("Trinucleotide context", fontsize=plots_general_config["xlabel_fontsize"])
-        ax.set_ylabel("log(VAF_AM / VAF)", fontsize=plots_general_config["ylabel_fontsize"])
-        ax.set_title("VAF distortion per context", fontsize=plots_general_config["title_fontsize"])
-        ax.tick_params(axis="x", rotation=90, labelsize=plots_general_config["xticks_fontsize"])
-        ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
-
-        ax = axes[2]
-        sns.boxplot(
-            data=ordered,
-            x="CONTEXT_MUT",
-            y="VAF_AM-VAF",
-            order=present_contexts,
-            ax=ax,
-            color="#C44E52",
-            linewidth=0.3,
-            fliersize=0,
-        )
-        sns.stripplot(
-            data=ordered,
-            x="CONTEXT_MUT",
-            y="VAF_AM-VAF",
-            order=present_contexts,
-            ax=ax,
-            color="black",
-            size=1,
-            alpha=0.3,
-        )
-        ax.axhline(0, color="black", linestyle="--", linewidth=0.5)
-        ax.set_xlabel("Trinucleotide context", fontsize=plots_general_config["xlabel_fontsize"])
-        ax.set_ylabel("VAF_AM - VAF", fontsize=plots_general_config["ylabel_fontsize"])
-        ax.set_title("VAF difference per context", fontsize=plots_general_config["title_fontsize"])
-        ax.tick_params(axis="x", rotation=90, labelsize=plots_general_config["xticks_fontsize"])
-        ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
-    else:
-        for ax in axes[1:]:
-            ax.axis("off")
-        LOG.warning("Column CONTEXT_MUT not found, only the VAF vs VAF_AM panel is plotted")
+    _context_panel(axes[1], removed, "log_VAF_distortion", sns.violinplot, STATUS_COLORS["total"],
+                   "log(VAF_AM / VAF)", "VAF distortion per context")
+    _context_panel(axes[2], removed, "VAF_AM-VAF", sns.boxplot, STATUS_COLORS["removed"],
+                   "VAF_AM - VAF", "VAF difference per context")
 
     fig.tight_layout()
-    _save_figure(fig, target)
-
-
-def vaf_distortion_analysis(overlap_df, maf_df, filter_list, prefix=DEFAULT_OUTPUT_PREFIX):
-    """
-    Plot the VAF distortion of the removed mutations.
-
-    Two figures are produced:
-
-    * `<prefix>.vaf_distortion.filtered.pdf`: all the mutations removed by the filtering.
-    * `<prefix>.vaf_distortion.per_criterion.pdf`: one page per filter criterion, showing
-      the mutations that criterion removed.
-
-    Parameters
-    ----------
-    overlap_df : pandas.DataFrame
-        Output of :func:`pre_post_overlap` (one row per `(SAMPLE_ID, MUT_ID)`).
-    maf_df : pandas.DataFrame
-        The pre-filter MAF, used to retrieve the VAF values.
-    filter_list : list of str
-        The filter criteria, in the order they are applied.
-    prefix : str, optional
-        Prefix of the output files, by default `prepost`.
-    """
-    detail_columns = _existing_columns(maf_df, ["SAMPLE_ID", "MUT_ID", "CONTEXT_MUT", "VAF", "VAF_AM"])
-    if not {"SAMPLE_ID", "MUT_ID", "VAF", "VAF_AM"}.issubset(detail_columns):
-        LOG.warning("VAF columns not found, skipping the VAF distortion analysis")
-        return
-
-    mutations = maf_df[detail_columns].drop_duplicates()
-    filtered = overlap_df[overlap_df["status"] == "filtered"].merge(mutations, on=["SAMPLE_ID", "MUT_ID"], how="left")
-
-    plot_vaf_distortion(filtered, "Filtered mutations", _output_name(prefix, "vaf_distortion.filtered.pdf"))
-
-    flag_columns = _flag_columns(maf_df, filter_list)
-    if not flag_columns:
-        LOG.warning("No FILTER.<criterion> columns found, skipping the per-criterion VAF distortion plots")
-        return
-
-    flags = maf_df[["SAMPLE_ID", "MUT_ID"] + flag_columns].copy()
-    per_criterion_pdf = _output_name(prefix, "vaf_distortion.per_criterion.pdf")
-    with PdfPages(per_criterion_pdf) as pdf:
-        for column in flag_columns:
-            criterion = column.replace("FILTER.", "")
-            removed = flags.loc[flags[column].fillna(False).astype(bool), ["SAMPLE_ID", "MUT_ID"]]
-            removed = removed.merge(mutations, on=["SAMPLE_ID", "MUT_ID"], how="left")
-            if removed.empty:
-                LOG.info("No mutations removed by %s, skipping its page", criterion)
-                continue
-            plot_vaf_distortion(removed, f"Removed by {criterion}", pdf)
-    LOG.info("Written %s", per_criterion_pdf)
+    _append(pdf, fig)
 
 
 @click.command()
-@click.option('--maf_path', type=click.Path(exists=True), required=True, help='Path to the pre-filter MAF file.')
-@click.option('--somatic_maf', type=click.Path(exists=True), required=True, help='Path to the filtered somatic mutations file.')
-@click.option('--filters', type=str, default='', help='Comma-separated germline filter criteria, in the order they are applied.')
-@click.option('--somatic-filters', type=str, default='', help='Comma-separated somatic filter criteria, in the order they are applied.')
-@click.option('--output-prefix', type=str, default=DEFAULT_OUTPUT_PREFIX, show_default=True, help='Prefix of the output files.')
-def main(maf_path, somatic_maf, filters, somatic_filters, output_prefix):
+@click.option("--maf_path", type=click.Path(exists=True), required=True, help="Path to the pre-filter MAF file.")
+@click.option("--somatic_maf", type=click.Path(exists=True), required=True,
+              help="Path to the filtered somatic mutations file.")
+@click.option("--filters", type=str, default="",
+              help="Comma-separated germline filter criteria, in the order they are applied.")
+@click.option("--somatic-filters", type=str, default="",
+              help="Comma-separated somatic filter criteria, in the order they are applied.")
+@click.option("--output-prefix", type=str, default=DEFAULT_OUTPUT_PREFIX, show_default=True,
+              help="Prefix of the output files.")
+def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str, output_prefix: str) -> None:
     """
-    Compare the mutations before and after the filtering steps.
+    CLI entry point: build the tables and the report, and write them with the `output_prefix`.
     """
+    for library in ["matplotlib", "fontTools"]:  # their INFO messages flood the log when the PDF is written
+        logging.getLogger(library).setLevel(logging.WARNING)
+    np.random.seed(0)  # stripplot jitter, so the same inputs give the same PDF
+
     filter_list = load_filter_criteria(filters, somatic_filters)
-    LOG.info("Filter criteria: %s", ", ".join(filter_list) if filter_list else "none")
-    LOG.info("Output prefix: %s", output_prefix or "(none)")
+    pre, post = load_mafs(maf_path, somatic_maf, filter_list)
 
-    maf_df, somatic_maf_df = data_loading(maf_path, somatic_maf)
+    mutations = build_mutation_table(pre, post, filter_list)
+    del pre, post
+    flag_columns = criteria_columns(filter_list)
+    counts = build_counts_table(mutations)
+    criteria = criteria_summary(mutations, flag_columns)
 
-    # Panel impact must be computed on the raw pre-filter MAF
-    panel_impact(maf_df, output_prefix)
+    table_columns = KEY + ["STATUS", "CRITERIA", "N_CRITERIA", "INCONSISTENT"]
+    table_columns += [column for column in DETAIL_COLUMNS if column in mutations.columns]
+    # no gzip timestamp, so the same inputs give the same file
+    mutations.to_csv(
+        f"{output_prefix}.mutations.tsv.gz", columns=table_columns, sep="\t", index=False,
+        compression={"method": "gzip", "mtime": 0},
+    )
+    counts.to_csv(f"{output_prefix}.counts.tsv", sep="\t", index=False)
+    criteria.to_csv(f"{output_prefix}.criteria.tsv", sep="\t", index=False)
+    has_hotspots = HOTSPOT_COLUMN in mutations.columns
+    if has_hotspots:
+        removed_hotspots = removed_hotspot_calls(mutations)
+        removed_hotspots.to_csv(f"{output_prefix}.hotspots_removed.tsv", sep="\t", index=False)
 
-    # Everything else is computed after removing the mutations outside the consensus panel
-    maf_df = prepare_pre_filter(maf_df)
+    kept = mutations[mutations["STATUS"] == "pass"]
+    # no CreationDate, so the same inputs give the same file
+    with PdfPages(f"{output_prefix}.report.pdf", metadata={"CreationDate": None}) as pdf:
+        plot_call_flow(pdf, counts, criteria)
+        plot_outside_panel(pdf, mutations)
+        if has_hotspots:
+            plot_removed_hotspots(pdf, mutations, removed_hotspots)
+        plot_filter_overlap(pdf, mutations, criteria, flag_columns)
+        plot_vaf_distortion(pdf, mutations[mutations["STATUS"].isin(REMOVED)], "Removed calls", kept=kept)
+        for column in flag_columns:
+            flagged = mutations[(mutations["STATUS"] != "not_covered") & mutations[column]]
+            if flagged.empty:
+                continue
+            plot_vaf_distortion(pdf, flagged, f"Flagged by {column.removeprefix('FILTER.')}")
 
-    overlap_df, mutation_status_df = pre_post_overlap(maf_df, somatic_maf_df, output_prefix)
-    inconsistent_filtering(overlap_df, mutation_status_df, maf_df, filter_list, output_prefix)
 
-    counts_per_sample(overlap_df, output_prefix)
-    counts_per_gene(overlap_df, maf_df, output_prefix)
-    filtered_hotspots(overlap_df, maf_df, output_prefix)
-
-    sequential_filter_attrition(maf_df, filter_list, output_prefix)
-    criteria_overlap(maf_df, filter_list, output_prefix)
-
-    vaf_distortion_analysis(overlap_df, maf_df, filter_list, output_prefix)
-
-
-if __name__ == '__main__':
-
+if __name__ == "__main__":
     main()
-
