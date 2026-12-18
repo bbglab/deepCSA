@@ -53,7 +53,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 
-from mutation_densities_qc import filter_mutdensities, z_score_log10 
+from qc_mutation_densities import filter_mutdensities, z_score_log10 
 
 # Published folders, relative to the run outdir.
 DEPTH_SUMMARY_DIR = "depths/summary"  # conf/results_outputs.config, DEPTHSSUMMARY
@@ -229,7 +229,7 @@ def density_panel(
     id_col = "SAMPLE_ID" if mode == "per_sample" else "GENE"
     mutden = mutden.copy()
     mutden["SAMPLE_ID"] = mutden["SAMPLE_ID"].astype(str)
-    rows = filter_mutdensities(mutdensity_df=mutden, region=region, sample_name="all_samples", mode=mode, samples=samples)
+    rows = filter_mutdensities(mutdensity_df=mutden, region=[region], sample_name="all_samples", mode=mode, samples=samples)
     if genes is not None:
         rows = rows[rows["GENE"].isin(genes)]
 
@@ -263,7 +263,7 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
     """
     df = mutden.copy()
     df["SAMPLE_ID"] = df["SAMPLE_ID"].astype(str)
-    rows = filter_mutdensities(mutdensity_df=df, region="all", sample_name="", mode="per_sample", samples=samples)
+    rows = filter_mutdensities(mutdensity_df=df, region=["all"], sample_name="", mode="per_sample", samples=samples)
     return pd.DataFrame(
         {"x": (rows["DEPTH"] / 1e6).values, "y": rows["MUTDENSITY_MB"].values},
         index=rows["SAMPLE_ID"].values,
