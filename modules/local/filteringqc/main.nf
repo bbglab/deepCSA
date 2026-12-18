@@ -19,7 +19,7 @@ process FILTERING_REPORT {
     def filters = task.ext.filters ? "--filters \"${task.ext.filters}\"" : ""
     def somatic_filters = task.ext.somatic_filters ? "--somatic-filters \"${task.ext.somatic_filters}\"" : ""
     """
-    compare_pre_post_filtering.py \\
+    qc_pre_post_mut_filtering.py \\
                         --maf_path ${maf} \\
                         --somatic_maf ${somatic_maf} \\
                         ${filters} \\

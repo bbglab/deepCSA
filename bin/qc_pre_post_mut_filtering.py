@@ -50,7 +50,7 @@ from utils_plot import plots_general_config
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s - %(message)s", level=logging.INFO, datefmt="%m/%d/%Y %I:%M:%S %p"
 )
-LOG = logging.getLogger("compare_pre_post_filtering")
+LOG = logging.getLogger("qc_pre_post_mut_filtering")
 
 OUTPUT_PREFIX = "prepost"  # of every output file
 

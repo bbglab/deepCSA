@@ -285,7 +285,7 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 - `qc/evaluate_omega_globalloc/omega_qc.progressive_samples.png` and `omega_qc.progressive_genes.png` — how the agreement evolves as samples/genes are added.
 - `qc/evaluate_omega_globalloc/omega_qc.per_gene_separated.pdf` and `omega_qc.per_sample_separated.pdf` — one page per gene / per sample. -->
 - `qc/contamination/` — cross-sample contamination estimates.
-- `qc/mutation_filtering/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/compare_pre_post_filtering.py`). Each call gets a status: `pass` (kept), `filtered` (removed and flagged by a filter criterion), `removed_other` (removed without any flag, e.g. blacklist or downsampling) or `not_covered` (outside the consensus panel).
+- `qc/mutation_filtering/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/qc_pre_post_mut_filtering.py`). Each call gets a status: `pass` (kept), `filtered` (removed and flagged by a filter criterion), `removed_other` (removed without any flag, e.g. blacklist or downsampling) or `not_covered` (outside the consensus panel).
   - `prepost.mutations.tsv.gz` — one row per call of the pre-filter MAF with its status, the criteria that flag it, and whether its mutation is kept in some samples and removed in others.
   - `prepost.counts.tsv` — calls before (`PRE`, inside the panel) and after (`POST`) filtering for the cohort, each sample and each gene, with the proportion removed.
   - `prepost.criteria.tsv` — per filter criterion, in the configured order: calls it flags, calls it removes when the criteria are applied in order, calls left, and calls flagged by it alone.
