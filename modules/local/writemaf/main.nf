@@ -11,8 +11,8 @@ process WRITE_MAFS {
     output:
     path("*.filtered.tsv.gz")                       , emit: mafs
     path("*.flagged-pos.bed")                       , emit: sample_flagged_beds
-    path("all_samples.all-flagged-pos.bed")         
-    path("all_samples.cohort-wide-flagged-pos.bed") 
+    path("all_samples.all-flagged-pos.bed")         , emit: all_samples_flagged_bed
+    path("all_samples.cohort-wide-flagged-pos.bed") , emit: cohort_flagged_bed
     path "versions.yml"                             , topic: versions
 
     script:

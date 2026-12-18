@@ -12,7 +12,8 @@ process PLOT_SATURATION_PROPORTIONS {
     tuple val(meta3), path(expanded_panel, stageAs: "expanded_panel.tsv")
 
     output:
-    tuple val(meta), path("**.pdf"), optional : true    ,  emit: plots
+    tuple val(meta), path("**.pdf")   , optional : true ,  emit: plots
+    tuple val(meta), path("**.tsv.gz"), optional : true ,  emit: saturation_tables
     path "versions.yml"                                 , topic: versions
 
 
@@ -21,7 +22,7 @@ process PLOT_SATURATION_PROPORTIONS {
     prefix = "${meta.id}${prefix}"
     """
     mkdir ${prefix}.plots
-    plot_saturation_in_genes.py \\
+    plot_gene_saturation_percentage.py \\
                     --rich-panel ${captured_panel_rich} \\
                     --expanded-panel ${expanded_panel} \\
                     --consensus-panel ${panel_file} \\
@@ -40,7 +41,11 @@ process PLOT_SATURATION_PROPORTIONS {
     def prefix = task.ext.prefix ?: ""
     prefix = "${meta.id}${prefix}"
     """
-    touch ${prefix}.pdf
+    mkdir ${prefix}.plots
+    touch ${prefix}.plots/saturation_genes.pdf
+    touch ${prefix}.plots/saturation_genes_byfreq.pdf
+    touch ${prefix}.plots/proportion_of_mutated.protein_position.tsv.gz
+    touch ${prefix}.plots/proportion_of_mutated.protein_position.by_freq.tsv.gz
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
