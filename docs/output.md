@@ -290,7 +290,7 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
   - `prepost.counts.tsv` — calls before (`PRE`, inside the panel) and after (`POST`) filtering for the cohort, each sample and each gene, with the proportion removed.
   - `prepost.criteria.tsv` — per filter criterion, in the configured order: calls it flags, calls it removes when the criteria are applied in order, calls left, and calls flagged by it alone.
   - `prepost.hotspots_removed.tsv` — removed calls at a hotspot, per sample (only with `--hotspots_annotation`).
-  - `prepost.report.pdf` — where the calls go, consequences of the calls outside the panel, hotspot calls removed per sample, overlap between criteria, and VAF vs `VAF_AM` of the removed calls, overall and per criterion.
+  - `prepost.report.pdf` — where the calls go, consequences of the calls outside the panel, hotspot calls removed per sample, the 20 most recurrent kept mutations (split by mutant reads per sample), overlap between criteria, and VAF vs `VAF_AM` of the removed calls, overall and per criterion.
 
 ### Examples
 

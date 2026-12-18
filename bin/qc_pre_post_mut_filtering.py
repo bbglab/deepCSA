@@ -116,13 +116,7 @@ READ_CLASSES = [
     ("KEPT_3_5", "3–5", 3, 5),
     ("KEPT_6_PLUS", "6+", 6, np.inf),
 ]
-# columns of prepost.recurrent_kept.tsv and prepost.inconsistent.tsv
-RECURRENCE_COLUMNS = (
-    ["MUT_ID", "GENE", "CONSEQUENCE", "SAMPLES_KEPT", "SAMPLES_REMOVED"]
-    + [column for column, _, _, _ in READ_CLASSES]
-    + ["ALT_DEPTH_MEDIAN", "ALT_DEPTH_MAX"]
-)
-TOP_RECURRENT = 20  # mutations shown in each recurrence figure
+TOP_RECURRENT = 20  # mutations shown in the recurrence figure
 MIN_RECURRENT_SAMPLES = 2  # a mutation kept in a single sample does not recur
 
 STATUS_COLORS = {
@@ -355,9 +349,10 @@ def removed_hotspot_calls(mutations: pd.DataFrame) -> pd.DataFrame:
     return calls[columns].sort_values(["SAMPLE_ID", HOTSPOT_COLUMN, "MUT_ID"]).reset_index(drop=True)
 
 
-def recurrence_summary(mutations: pd.DataFrame) -> pd.DataFrame:
+def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     """
-    Count, per mutation, the samples where it is kept and removed, and the kept samples per class of mutant reads.
+    Count, for the mutations kept in at least `MIN_RECURRENT_SAMPLES` samples, the samples where each is kept and
+    removed, and the kept samples per class of mutant reads; most kept first, then most removed, then by `MUT_ID`.
 
     Only calls inside the consensus panel are counted: a position outside it is outside it in every sample.
     Each (SAMPLE_ID, MUT_ID) is one call, so counting calls counts samples.
@@ -365,12 +360,9 @@ def recurrence_summary(mutations: pd.DataFrame) -> pd.DataFrame:
     Parameters
     ----------
     mutations : pandas.DataFrame
-        Table from `build_mutation_table`, with `ALT_DEPTH` and `canonical_Consequence_single` columns.
+        Table from `build_mutation_table`, with an `ALT_DEPTH` column.
     """
-    calls = mutations.loc[
-        mutations["STATUS"] != NOT_COVERED,
-        ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL", "canonical_Consequence_single"],
-    ]
+    calls = mutations.loc[mutations["STATUS"] != NOT_COVERED, ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL"]]
     kept = calls["STATUS"] == "pass"
     alt_depth = pd.to_numeric(calls["ALT_DEPTH"]).where(kept)  # removed calls do not count in the read classes
     missing = int((kept & alt_depth.isna()).sum())
@@ -381,68 +373,21 @@ def recurrence_summary(mutations: pd.DataFrame) -> pd.DataFrame:
         {
             "MUT_ID": calls["MUT_ID"],
             "GENE": calls["canonical_SYMBOL"].astype(object),
-            "CONSEQUENCE": calls["canonical_Consequence_single"].astype(object),
             "SAMPLES_KEPT": kept,
             "SAMPLES_REMOVED": ~kept,
-            "ALT_DEPTH": alt_depth,
         }
     )
     for column, _, lowest, highest in READ_CLASSES:
         table[column] = alt_depth.between(lowest, highest)
 
     counted = ["SAMPLES_KEPT", "SAMPLES_REMOVED"] + [column for column, _, _, _ in READ_CLASSES]
-    summary = table.groupby("MUT_ID", sort=False).agg(
-        GENE=("GENE", "first"),
-        CONSEQUENCE=("CONSEQUENCE", "first"),
-        **{column: (column, "sum") for column in counted},
-        ALT_DEPTH_MEDIAN=("ALT_DEPTH", "median"),
-        ALT_DEPTH_MAX=("ALT_DEPTH", "max"),
-    )
-    summary[["GENE", "CONSEQUENCE"]] = summary[["GENE", "CONSEQUENCE"]].fillna("-")
-    summary[counted] = summary[counted].astype(int)
-    return summary.reset_index()[RECURRENCE_COLUMNS]
-
-
-def _rank(summary: pd.DataFrame, by: list[str]) -> pd.DataFrame:
-    """
-    Sort mutations by two count columns, largest first, then by `MUT_ID`.
-
-    Parameters
-    ----------
-    summary : pandas.DataFrame
-        Rows of `recurrence_summary`.
-    by : list of str
-        The two count columns, the first deciding the order.
-    """
-    return summary.sort_values(by + ["MUT_ID"], ascending=[False, False, True], kind="stable").reset_index(drop=True)
-
-
-def recurrent_kept_mutations(summary: pd.DataFrame) -> pd.DataFrame:
-    """
-    Select the mutations kept in at least `MIN_RECURRENT_SAMPLES` samples, most kept first.
-
-    Parameters
-    ----------
-    summary : pandas.DataFrame
-        Table from `recurrence_summary`.
-    """
-    recurrent = summary[summary["SAMPLES_KEPT"] >= MIN_RECURRENT_SAMPLES]
-    return _rank(recurrent, ["SAMPLES_KEPT", "SAMPLES_REMOVED"])
-
-
-def inconsistent_mutations(summary: pd.DataFrame) -> pd.DataFrame:
-    """
-    Select the mutations kept in some samples and removed in others, most removed first.
-
-    These are the mutations of the calls flagged `INCONSISTENT` by `build_mutation_table`.
-
-    Parameters
-    ----------
-    summary : pandas.DataFrame
-        Table from `recurrence_summary`.
-    """
-    inconsistent = summary[(summary["SAMPLES_KEPT"] > 0) & (summary["SAMPLES_REMOVED"] > 0)]
-    return _rank(inconsistent, ["SAMPLES_REMOVED", "SAMPLES_KEPT"])
+    summary = table.groupby("MUT_ID", sort=False).agg(GENE=("GENE", "first"), **{c: (c, "sum") for c in counted})
+    recurrent = summary[summary["SAMPLES_KEPT"] >= MIN_RECURRENT_SAMPLES].reset_index()
+    recurrent["GENE"] = recurrent["GENE"].fillna("-")
+    recurrent[counted] = recurrent[counted].astype(int)
+    return recurrent.sort_values(
+        ["SAMPLES_KEPT", "SAMPLES_REMOVED", "MUT_ID"], ascending=[False, False, True], kind="stable"
+    ).reset_index(drop=True)
 
 
 def _append(pdf: PdfPages, fig: Figure) -> None:
@@ -558,6 +503,62 @@ def plot_removed_hotspots(pdf: PdfPages, mutations: pd.DataFrame, removed_hotspo
     ax.tick_params(axis="x", labelsize=plots_general_config["xticks_fontsize"])
     ax.tick_params(axis="y", labelsize=plots_general_config["yticks_fontsize"])
     ax.legend(fontsize=plots_general_config["legend_fontsize"])
+    _append(pdf, fig)
+
+
+def plot_recurrent_kept(pdf: PdfPages, recurrent: pd.DataFrame) -> None:
+    """
+    Plot the most recurrent kept mutations: one bar per mutation (the first `TOP_RECURRENT`, first at the top),
+    the samples where it is kept split by its mutant reads in the sample, and the samples where it is removed
+    on the right.
+
+    Parameters
+    ----------
+    pdf : matplotlib.backends.backend_pdf.PdfPages
+        Open report.
+    recurrent : pandas.DataFrame
+        Table from `recurrent_kept_mutations`.
+    """
+    if recurrent.empty:
+        LOG.info("No mutation kept in %d or more samples, no recurrence figure", MIN_RECURRENT_SAMPLES)
+        return
+    shown = recurrent.head(TOP_RECURRENT)
+    positions = np.arange(len(shown))
+    fontsize = plots_general_config["annots_fontsize"]
+    # light to dark with the reads; the lightest step of the ramp is skipped, it is barely visible on white
+    colors = sns.color_palette("Blues", len(READ_CLASSES) + 2)[1:-1]
+
+    fig, ax = plt.subplots(figsize=(7, 0.22 * len(shown) + 1.2))
+    left = np.zeros(len(shown))
+    segments = []
+    for (column, label, _, _), color in zip(READ_CLASSES, colors):
+        values = shown[column].to_numpy()
+        segments.append((ax.barh(positions, values, left=left, height=0.75, color=color, label=label), values))
+        left += values
+    # a count is written only where its digits fit in the segment; widths in points, once all bars set the x range
+    xmin, xmax = ax.get_xlim()
+    points_per_sample = ax.get_window_extent().width * 72 / fig.dpi / (xmax - xmin)
+    for i, (bars, values) in enumerate(segments):
+        counts = [f"{value:d}" if value * points_per_sample >= 0.6 * fontsize * len(f"{value:d}") + 1 else ""
+                  for value in values]
+        ax.bar_label(bars, labels=counts, label_type="center", color="black" if i < 2 else "white",
+                     fontsize=fontsize)
+
+    # x in axes units, y in data units: a column of text to the right of the bars
+    side = ax.get_yaxis_transform()
+    ax.text(1.01, -0.8, "removed in", transform=side, ha="left", va="center", fontsize=fontsize, weight="bold")
+    for position, removed in enumerate(shown["SAMPLES_REMOVED"]):
+        ax.text(1.01, position, f"{removed:d}", transform=side, ha="left", va="center", fontsize=fontsize)
+
+    n = len(recurrent)
+    ax.set_yticks(positions, shown["GENE"] + " " + shown["MUT_ID"])
+    ax.invert_yaxis()
+    ax.set_xlabel("Samples where we keep the mutation", fontsize=plots_general_config["xlabel_fontsize"])
+    ax.set_title(f"Most recurrent kept mutations (top {min(TOP_RECURRENT, n)} of {n} kept in "
+                 f"≥ {MIN_RECURRENT_SAMPLES} samples).", fontsize=plots_general_config["title_fontsize"])
+    ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
+    ax.legend(title="ALT_DEPTH in the sample", loc="lower right", fontsize=plots_general_config["legend_fontsize"],
+              title_fontsize=plots_general_config["legend_fontsize"])
     _append(pdf, fig)
 
 
@@ -767,6 +768,7 @@ def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str) ->
     if has_hotspots:
         removed_hotspots = removed_hotspot_calls(mutations)
         removed_hotspots.to_csv(f"{OUTPUT_PREFIX}.hotspots_removed.tsv", sep="\t", index=False)
+    recurrent_kept = recurrent_kept_mutations(mutations)
 
     kept = mutations[mutations["STATUS"] == "pass"]
     # no CreationDate, so the same inputs give the same file
@@ -775,6 +777,7 @@ def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str) ->
         plot_outside_panel(pdf, mutations)
         if has_hotspots:
             plot_removed_hotspots(pdf, mutations, removed_hotspots)
+        plot_recurrent_kept(pdf, recurrent_kept)
         plot_filter_overlap(pdf, mutations, criteria, flag_columns)
         plot_vaf_distortion(pdf, mutations[mutations["STATUS"].isin(REMOVED)], "Removed calls", kept=kept)
         for column in flag_columns:
