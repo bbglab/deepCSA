@@ -40,8 +40,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 ├── mutations
 │   ├── germline_somatic           # all calls labelled germline + somatic
 │   ├── clean_somatic              # somatic calls after filtering
-│   ├── clean_germline_somatic     # cleaned germline + somatic
-│   └── filtering_qc               # pre/post filtering comparison (prepost.*)
+│   └── clean_germline_somatic     # cleaned germline + somatic
 ├── mutational_profile             # trinucleotide profiles (all / exons / introns / non-prot / synonymous)
 ├── mutdensity
 │   ├── individual_vals            # flat mutation density per sample/group
@@ -120,7 +119,8 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   │   ├── compare_dnds_values    # omega vs global-loc vs dNdScv comparison
 │   │   └── omega_flagged          # genes/samples with unstable omega estimates
 │   ├── evaluate_omega_globalloc
-│   └── contamination
+│   ├── contamination
+│   └── mutation_filtering         # pre/post filtering comparison (prepost.*)
 ├── processing_files
 │   ├── input_vcfs                 # per-sample VCFs (when --input_maf is used)
 │   ├── all_possible_sites
@@ -168,17 +168,6 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 - `mutations/clean_germline_somatic/` — cleaned germline + somatic calls, if you also need the germline variants.
 - `mutations/germline_somatic/` — all calls with their germline/somatic label, before cleaning.
 - `plots/mutations_summary/` — PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type).
-- `mutations/filtering_qc/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/compare_pre_post_filtering.py`). Every file is prefixed with `prepost.`:
-  - `prepost.panel_impact.tsv` / `.pdf` — how many mutations fall inside vs outside the consensus panel, and the proportion.
-  - `prepost.not_covered.hotspots.tsv` — hotspot mutations discarded because they are outside the consensus panel.
-  - `prepost.overlap.tsv` — one row per mutation with its `pass` / `filtered` status after filtering.
-  - `prepost.mutation_status.tsv` — the same status, keyed by `MUT_ID` only.
-  - `prepost.inconsistent_filtering.tsv` / `.criteria.tsv` — mutations whose pre/post status disagrees, plus a breakdown by the criteria that flagged them.
-  - `prepost.counts_per_sample.tsv` / `prepost.counts_per_gene.tsv` — pre, post and filtered counts with the filtered proportion.
-  - `prepost.filtered_hotspots.tsv` / `.summary.tsv` — hotspot mutations removed by the filters.
-  - `prepost.sequential_attrition.tsv` / `.pdf` — mutations removed by each filter criterion, applied in the configured order.
-  - `prepost.criteria_overlap.tsv` / `.distribution.tsv` / `.pdf` — how many criteria flag each mutation, and the overlap between criteria.
-  - `prepost.vaf_distortion.filtered.pdf` / `.per_criterion.pdf` — VAF vs `VAF_AM` scatter for filtered mutations, overall and per criterion.
 
 ## Basic analysis
 
@@ -288,6 +277,12 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 - `qc/evaluate_omega_globalloc/omega_qc.progressive_samples.png` and `omega_qc.progressive_genes.png` — how the agreement evolves as samples/genes are added.
 - `qc/evaluate_omega_globalloc/omega_qc.per_gene_separated.pdf` and `omega_qc.per_sample_separated.pdf` — one page per gene / per sample. -->
 - `qc/contamination/` — cross-sample contamination estimates.
+- `qc/mutation_filtering/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/compare_pre_post_filtering.py`). Each call gets a status: `pass` (kept), `filtered` (removed and flagged by a filter criterion), `removed_other` (removed without any flag, e.g. blacklist or downsampling) or `not_covered` (outside the consensus panel).
+  - `prepost.mutations.tsv.gz` — one row per call of the pre-filter MAF with its status, the criteria that flag it, and whether its mutation is kept in some samples and removed in others.
+  - `prepost.counts.tsv` — calls before (`PRE`, inside the panel) and after (`POST`) filtering for the cohort, each sample and each gene, with the proportion removed.
+  - `prepost.criteria.tsv` — per filter criterion, in the configured order: calls it flags, calls it removes when the criteria are applied in order, calls left, and calls flagged by it alone.
+  - `prepost.hotspots_removed.tsv` — removed calls at a hotspot, per sample (only with `--hotspots_annotation`).
+  - `prepost.report.pdf` — where the calls go, consequences of the calls outside the panel, hotspot calls removed per sample, overlap between criteria, and VAF vs `VAF_AM` of the removed calls, overall and per criterion.
 
 ### Examples
 

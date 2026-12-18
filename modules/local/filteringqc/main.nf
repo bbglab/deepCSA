@@ -16,14 +16,12 @@ process FILTERING_REPORT {
     path "versions.yml" ,                               topic: versions
 
     script:
-    def prefix = task.ext.prefix ?: "prepost"
     def filters = task.ext.filters ? "--filters \"${task.ext.filters}\"" : ""
     def somatic_filters = task.ext.somatic_filters ? "--somatic-filters \"${task.ext.somatic_filters}\"" : ""
     """
     compare_pre_post_filtering.py \\
                         --maf_path ${maf} \\
                         --somatic_maf ${somatic_maf} \\
-                        --output-prefix ${prefix} \\
                         ${filters} \\
                         ${somatic_filters}
 
@@ -34,10 +32,9 @@ process FILTERING_REPORT {
     """
 
     stub:
-    def prefix = task.ext.prefix ?: "prepost"
     """
-    touch ${prefix}.tsv
-    touch ${prefix}.pdf
+    touch prepost.tsv
+    touch prepost.pdf
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

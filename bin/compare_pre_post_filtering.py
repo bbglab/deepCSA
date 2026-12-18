@@ -12,14 +12,14 @@ its (SAMPLE_ID, MUT_ID) pair and gets one STATUS:
 -   `removed_other`: removed without any criterion flag (blacklist, downsampling, germline VAF cut, ...).
 
 This filtering report includes as of now:
--   `<prefix>.mutations.tsv.gz`: one row per call of the pre-filter MAF with its STATUS, the criteria that
+-   `prepost.mutations.tsv.gz`: one row per call of the pre-filter MAF with its STATUS, the criteria that
     flag it and whether its mutation is kept in some samples and removed in others.
--   `<prefix>.counts.tsv`: calls before (PRE) and after (POST) filtering for the cohort, each sample and each
+-   `prepost.counts.tsv`: calls before (PRE) and after (POST) filtering for the cohort, each sample and each
     gene (genes with most removed calls first), told apart by the LEVEL column.
--   `<prefix>.criteria.tsv`: the impact of each filter criterion, in the order they are applied.
--   `<prefix>.hotspots_removed.tsv`: the calls at a hotspot that are removed, per sample (only with
+-   `prepost.criteria.tsv`: the impact of each filter criterion, in the order they are applied.
+-   `prepost.hotspots_removed.tsv`: the calls at a hotspot that are removed, per sample (only with
     `--hotspots_annotation`).
--   `<prefix>.report.pdf`: the figures, appended one after the other: where the calls go, consequence of the
+-   `prepost.report.pdf`: the figures, appended one after the other: where the calls go, consequence of the
     calls outside the panel, hotspot calls removed per sample (only with `--hotspots_annotation`), overlap
     between criteria, VAF of the removed calls, and VAF of the calls flagged by each criterion.
 
@@ -52,7 +52,7 @@ logging.basicConfig(
 )
 LOG = logging.getLogger("compare_pre_post_filtering")
 
-DEFAULT_OUTPUT_PREFIX = "prepost"
+OUTPUT_PREFIX = "prepost"  # of every output file
 
 KEY = ["SAMPLE_ID", "MUT_ID"]  # identifies a call
 NOT_COVERED = "not_covered"  # FILTER tag of the calls outside the consensus panel
@@ -108,7 +108,7 @@ CATEGORY_COLUMNS = [
 STATUSES = ["pass", "filtered", "removed_other", "not_covered"]
 REMOVED = ["filtered", "removed_other"]
 
-# columns of <prefix>.hotspots_removed.tsv, when present
+# columns of prepost.hotspots_removed.tsv, when present
 HOTSPOT_TABLE_COLUMNS = KEY + [
     HOTSPOT_COLUMN,
     "canonical_SYMBOL",
@@ -643,11 +643,9 @@ def plot_vaf_distortion(
               help="Comma-separated germline filter criteria, in the order they are applied.")
 @click.option("--somatic-filters", type=str, default="",
               help="Comma-separated somatic filter criteria, in the order they are applied.")
-@click.option("--output-prefix", type=str, default=DEFAULT_OUTPUT_PREFIX, show_default=True,
-              help="Prefix of the output files.")
-def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str, output_prefix: str) -> None:
+def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str) -> None:
     """
-    CLI entry point: build the tables and the report, and write them with the `output_prefix`.
+    CLI entry point: build the tables and the report, and write them with the `OUTPUT_PREFIX`.
     """
     for library in ["matplotlib", "fontTools"]:  # their INFO messages flood the log when the PDF is written
         logging.getLogger(library).setLevel(logging.WARNING)
@@ -666,19 +664,19 @@ def main(maf_path: str, somatic_maf: str, filters: str, somatic_filters: str, ou
     table_columns += [column for column in DETAIL_COLUMNS if column in mutations.columns]
     # no gzip timestamp, so the same inputs give the same file
     mutations.to_csv(
-        f"{output_prefix}.mutations.tsv.gz", columns=table_columns, sep="\t", index=False,
+        f"{OUTPUT_PREFIX}.mutations.tsv.gz", columns=table_columns, sep="\t", index=False,
         compression={"method": "gzip", "mtime": 0},
     )
-    counts.to_csv(f"{output_prefix}.counts.tsv", sep="\t", index=False)
-    criteria.to_csv(f"{output_prefix}.criteria.tsv", sep="\t", index=False)
+    counts.to_csv(f"{OUTPUT_PREFIX}.counts.tsv", sep="\t", index=False)
+    criteria.to_csv(f"{OUTPUT_PREFIX}.criteria.tsv", sep="\t", index=False)
     has_hotspots = HOTSPOT_COLUMN in mutations.columns
     if has_hotspots:
         removed_hotspots = removed_hotspot_calls(mutations)
-        removed_hotspots.to_csv(f"{output_prefix}.hotspots_removed.tsv", sep="\t", index=False)
+        removed_hotspots.to_csv(f"{OUTPUT_PREFIX}.hotspots_removed.tsv", sep="\t", index=False)
 
     kept = mutations[mutations["STATUS"] == "pass"]
     # no CreationDate, so the same inputs give the same file
-    with PdfPages(f"{output_prefix}.report.pdf", metadata={"CreationDate": None}) as pdf:
+    with PdfPages(f"{OUTPUT_PREFIX}.report.pdf", metadata={"CreationDate": None}) as pdf:
         plot_call_flow(pdf, counts, criteria)
         plot_outside_panel(pdf, mutations)
         if has_hotspots:
