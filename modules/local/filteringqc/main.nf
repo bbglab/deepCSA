@@ -11,7 +11,7 @@ process FILTERING_REPORT {
 
 
     output:
-    tuple val(meta) , path("*.tsv") ,                   emit: comparison_tables
+    tuple val(meta) , path("*.{tsv,tsv.gz}") ,           emit: comparison_tables
     tuple val(meta2), path("*.pdf") ,   optional:true,  emit: comparison_plots
     path "versions.yml" ,                               topic: versions
 
