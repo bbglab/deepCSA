@@ -58,6 +58,7 @@ from qc_mutation_densities import filter_mutdensities, z_score_log10
 # Published folders, relative to the run outdir.
 DEPTH_SUMMARY_DIR = "depths/summary"  # conf/results_outputs.config, DEPTHSSUMMARY
 MUTDENSITY_DIR = "mutdensity"         # workflows/deepcsa.nf, collectFile storeDir
+FILTERING_DIR = "qc/mutation_filtering"  # conf/modules.config, FILTERINGREPORT publishDir
 
 # region -> (display label, colour)
 CATEGORIES = {
@@ -177,6 +178,32 @@ def read_mutdensities(path: str) -> pd.DataFrame:
     )
 
 
+
+def read_filtering_counts(path: str) -> pd.DataFrame:
+    """
+    Read the counts of calls before and after filtering from the filtering report.
+
+    Parameters
+    ----------
+    path : str
+        Path to `prepost.counts.tsv` (columns `LEVEL`, `KEY`, `PRE`, `POST`, `FILTERED`, `REMOVED_OTHER`,
+        `NOT_COVERED`, `PROPORTION_REMOVED`; `LEVEL` is `cohort`, `sample` or `gene`).
+    """
+    return pd.read_csv(path, sep="\t", dtype={"LEVEL": str, "KEY": str}, keep_default_na=False, na_values=[""])
+
+
+def read_hotspots_removed(path: str) -> pd.DataFrame:
+    """
+    Read the removed calls at a hotspot from the filtering report.
+
+    Parameters
+    ----------
+    path : str
+        Path to `prepost.hotspots_removed.tsv` (columns `SAMPLE_ID`, `MUT_ID`, `HOTSPOT_NAME`, `STATUS`, ...).
+    """
+    ids = {"SAMPLE_ID": str, "MUT_ID": str, "HOTSPOT_NAME": str}
+    return pd.read_csv(path, sep="\t", dtype=ids, keep_default_na=False, na_values=[""])
+
 def iqr_outliers(values: pd.Series) -> pd.Series:
     """
     Flag values outside [Q1 - 1.5 x IQR, Q3 + 1.5 x IQR], on both sides.
@@ -269,6 +296,73 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
         index=rows["SAMPLE_ID"].values,
     )
 
+
+
+def removed_proportions(counts: pd.DataFrame, genes: list[str]) -> tuple[pd.Series, pd.Series]:
+    """
+    Get the % of calls removed by filtering per sample and per panel gene.
+
+    Calls outside the consensus panel are not in `PRE`, so they count neither as before nor as removed.
+
+    Parameters
+    ----------
+    counts : pandas.DataFrame
+        Table from `read_filtering_counts`.
+    genes : list of str
+        Panel genes (from the per-gene depth table); other genes are left out.
+    """
+    percent = counts.assign(PERCENT=100 * counts["PROPORTION_REMOVED"]).dropna(subset=["PERCENT"])
+    samples = percent[percent["LEVEL"] == "sample"]
+    panel_genes = percent[(percent["LEVEL"] == "gene") & percent["KEY"].isin(genes)]
+    return (
+        pd.Series(samples["PERCENT"].values, index=samples["KEY"].values, dtype=float),
+        pd.Series(panel_genes["PERCENT"].values, index=panel_genes["KEY"].values, dtype=float),
+    )
+
+
+def hotspots_per_sample(hotspots: pd.DataFrame, samples: list[str]) -> tuple[pd.Series, pd.Series]:
+    """
+    Count the distinct hotspots removed in each sample, by a filter and because they are outside the panel.
+
+    Several calls at one hotspot in a sample count once. Calls removed without a filter flag (`removed_other`)
+    are in neither count.
+
+    Parameters
+    ----------
+    hotspots : pandas.DataFrame
+        Table from `read_hotspots_removed`.
+    samples : list of str
+        Samples of the run; samples without a removed hotspot get 0, samples not in the list are left out.
+    """
+    distinct = hotspots.drop_duplicates(["SAMPLE_ID", "HOTSPOT_NAME", "STATUS"])
+    return tuple(
+        distinct.loc[distinct["STATUS"] == status, "SAMPLE_ID"].value_counts()
+        .reindex(samples, fill_value=0).astype(int)
+        for status in ["filtered", "not_covered"]
+    )
+
+
+def top_removed_hotspots(hotspots: pd.DataFrame, n_samples: int, n: int = 10) -> list[tuple[str, str]]:
+    """
+    Get the hotspots removed in the most samples, whatever the reason.
+
+    Parameters
+    ----------
+    hotspots : pandas.DataFrame
+        Table from `read_hotspots_removed`.
+    n_samples : int
+        Number of samples of the run, the denominator of the counts.
+    n : int, optional
+        Number of hotspots to return.
+
+    Returns
+    -------
+    list of tuple
+        `(HOTSPOT_NAME, "k / n_samples")`, most samples first, ties by name.
+    """
+    per_hotspot = hotspots.groupby("HOTSPOT_NAME")["SAMPLE_ID"].nunique().reset_index(name="SAMPLES")
+    top = per_hotspot.sort_values(["SAMPLES", "HOTSPOT_NAME"], ascending=[False, True], kind="stable").head(n)
+    return [(name, f"{k} / {n_samples}") for name, k in zip(top["HOTSPOT_NAME"], top["SAMPLES"])]
 
 def run_description_rows(run_info: dict, n_samples: int) -> list[tuple[str, list[str]]]:
     """
