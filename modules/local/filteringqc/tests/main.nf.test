@@ -1,0 +1,219 @@
+nextflow_process {
+    name "Test FILTERING_REPORT process"
+    script "modules/local/filteringqc/main.nf"
+    process "FILTERING_REPORT"
+
+    /*
+    ========================================================================================
+        TEST 1: Full run on the test cohort
+    ========================================================================================
+    Purpose: Validates that the pre/post filtering comparison runs end-to-end and produces
+    every documented output.
+
+    Input:
+        - input[0]: the pre-filter MAF (all_samples.filtered.tsv.gz, produced by WRITEMAF)
+        - input[1]: the post-filter somatic MAF (all_samples.somatic.mutations.tsv,
+                    produced by SOMATICMUTATIONS)
+
+    Parameters:
+        - ext.prefix: prefix of the output files (defaults to prepost)
+        - ext.filters / ext.somatic_filters: the pipeline defaults, so that the
+          FILTER.<criterion> columns referenced by the script actually exist in the MAF.
+
+    Expected Behavior:
+        - The process completes successfully.
+        - All 18 prepost.* outputs are produced (13 TSV tables + 5 PDF figures).
+        - The main tables have the expected column headers.
+
+    Success Criteria:
+        - process.success is true
+        - every expected output file exists
+        - the column headers of the main tables match the documented schema
+        - the per-sample counts add up to the overlap table
+    ========================================================================================
+    */
+    test("Should produce all pre/post filtering comparison outputs") {
+        tag "filteringqc"
+        tag "prepost"
+
+        when {
+            params {
+                // Pipeline defaults, so that the FILTER.<criterion> columns exist in the MAF
+                filter_criteria = [
+                    "notcontains low_mappability",
+                    "notcontains not_covered",
+                    "notcontains no_pileup_support",
+                    "notcontains AM_no_pileup_support",
+                    "notcontains nanoseq_noise",
+                    "notcontains NM20",
+                    "notcontains cohort_n_rich",
+                    "notcontains n_rich",
+                    "notcontains cohort_n_rich_threshold"
+                ]
+                filter_criteria_somatic = [
+                    "notcontains nanoseq_snp",
+                    "notcontains gnomAD_SNP"
+                ]
+            }
+            process {
+                """
+                ext.prefix          = "prepost"
+                ext.filters         = params.filter_criteria.join(',')
+                ext.somatic_filters = params.filter_criteria_somatic.join(',')
+
+                input[0] = tuple(
+                    [ id:'all_samples' ],
+                    file("${projectDir}/scratchhhh/2026-04-17_add_tests/mutations/germline_somatic/all_samples.filtered.tsv.gz")
+                )
+                input[1] = tuple(
+                    [ id:'all_samples' ],
+                    file("${projectDir}/scratchhhh/2026-04-17_add_tests/mutations/clean_somatic/all_samples.somatic.mutations.tsv")
+                )
+                """
+            }
+        }
+
+        then {
+            assert process.success : "FILTERING_REPORT should complete without errors"
+
+            // ------------------------------------------------------------------
+            // Every documented output must be produced
+            // ------------------------------------------------------------------
+            def expectedTables = [
+                "prepost.panel_impact.tsv",
+                "prepost.not_covered.hotspots.tsv",
+                "prepost.overlap.tsv",
+                "prepost.mutation_status.tsv",
+                "prepost.inconsistent_filtering.tsv",
+                "prepost.inconsistent_filtering.criteria.tsv",
+                "prepost.counts_per_sample.tsv",
+                "prepost.counts_per_gene.tsv",
+                "prepost.filtered_hotspots.tsv",
+                "prepost.filtered_hotspots.summary.tsv",
+                "prepost.sequential_attrition.tsv",
+                "prepost.criteria_overlap.tsv",
+                "prepost.criteria_overlap.distribution.tsv"
+            ]
+            def expectedPlots = [
+                "prepost.panel_impact.pdf",
+                "prepost.sequential_attrition.pdf",
+                "prepost.criteria_overlap.pdf",
+                "prepost.vaf_distortion.filtered.pdf",
+                "prepost.vaf_distortion.per_criterion.pdf"
+            ]
+
+            expectedTables.each { name ->
+                assert process.out.comparison_tables.flatten().any { it.name == name } :
+                    "Missing expected table: ${name}"
+            }
+            expectedPlots.each { name ->
+                assert process.out.comparison_plots.flatten().any { it.name == name } :
+                    "Missing expected plot: ${name}"
+            }
+
+            // ------------------------------------------------------------------
+            // Column headers of the main tables
+            // ------------------------------------------------------------------
+            def headerOf = { name ->
+                def file = process.out.comparison_tables.flatten().find { it.name == name }
+                file.readLines()[0].split('\t', -1) as List
+            }
+
+            assert headerOf("prepost.panel_impact.tsv") == ["PANEL_STATUS", "COUNT", "PROPORTION"]
+            assert headerOf("prepost.overlap.tsv") == ["SAMPLE_ID", "MUT_ID", "status"]
+            assert headerOf("prepost.mutation_status.tsv") == ["MUT_ID", "status"]
+            assert headerOf("prepost.counts_per_sample.tsv") ==
+                ["SAMPLE_ID", "PRE", "POST", "FILTERED", "PROPORTION_FILTERED"]
+            assert headerOf("prepost.counts_per_gene.tsv") ==
+                ["canonical_SYMBOL", "PRE", "POST", "FILTERED", "PROPORTION_FILTERED"]
+            assert headerOf("prepost.sequential_attrition.tsv") ==
+                ["ORDER", "CRITERION", "REMOVED", "REMAINING", "PROPORTION_REMOVED"]
+            assert headerOf("prepost.criteria_overlap.distribution.tsv") == ["N_CRITERIA", "COUNT"]
+
+            // ------------------------------------------------------------------
+            // Internal consistency of the counts
+            // ------------------------------------------------------------------
+            def overlapLines = process.out.comparison_tables.flatten()
+                .find { it.name == "prepost.overlap.tsv" }
+                .readLines()
+                .drop(1)
+                .findAll { it }
+
+            def statuses = overlapLines.collect { it.split('\t', -1)[2] }
+            assert statuses.every { it in ["pass", "filtered"] } :
+                "Unexpected status values in prepost.overlap.tsv: ${statuses.unique()}"
+            assert statuses.contains("pass") : "No mutation survived the filtering"
+            assert statuses.contains("filtered") : "No mutation was removed by the filtering"
+
+            // The per-sample counts must add up to the overlap table
+            def countsLines = process.out.comparison_tables.flatten()
+                .find { it.name == "prepost.counts_per_sample.tsv" }
+                .readLines()
+                .drop(1)
+                .findAll { it }
+
+            def totalPre = countsLines.collect { it.split('\t', -1)[1] as Integer }.sum()
+            def totalPost = countsLines.collect { it.split('\t', -1)[2] as Integer }.sum()
+            def totalFiltered = countsLines.collect { it.split('\t', -1)[3] as Integer }.sum()
+
+            assert totalPre == overlapLines.size() :
+                "PRE counts (${totalPre}) should equal the number of rows in prepost.overlap.tsv (${overlapLines.size()})"
+            assert totalPost == statuses.count("pass") :
+                "POST counts (${totalPost}) should equal the number of 'pass' mutations (${statuses.count('pass')})"
+            assert totalFiltered == statuses.count("filtered") :
+                "FILTERED counts (${totalFiltered}) should equal the number of 'filtered' mutations (${statuses.count('filtered')})"
+            assert totalPre == totalPost + totalFiltered :
+                "PRE (${totalPre}) should equal POST (${totalPost}) + FILTERED (${totalFiltered})"
+        }
+    }
+
+    /*
+    ========================================================================================
+        TEST 2: Stub run
+    ========================================================================================
+    Purpose: Validates that the stub block produces at least one file matching each of the
+    output globs, so that `-stub-run` works for pipeline-level tests.
+
+    Success Criteria:
+        - process.success is true
+        - one TSV and one PDF are produced, both prefixed with ext.prefix
+    ========================================================================================
+    */
+    test("Should produce all outputs in stub mode") {
+        tag "filteringqc"
+        tag "stub"
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                ext.prefix = "prepost"
+
+                input[0] = tuple(
+                    [ id:'all_samples' ],
+                    file("${projectDir}/scratchhhh/2026-04-17_add_tests/mutations/germline_somatic/all_samples.filtered.tsv.gz")
+                )
+                input[1] = tuple(
+                    [ id:'all_samples' ],
+                    file("${projectDir}/scratchhhh/2026-04-17_add_tests/mutations/clean_somatic/all_samples.somatic.mutations.tsv")
+                )
+                """
+            }
+        }
+
+        then {
+            assert process.success : "FILTERING_REPORT stub should complete without errors"
+
+            // The stub only creates one placeholder per output glob
+            def tables = process.out.comparison_tables.flatten()
+            def plots = process.out.comparison_plots.flatten()
+
+            assert tables.size() == 1 : "Stub should produce exactly one TSV, got ${tables*.name}"
+            assert plots.size() == 1 : "Stub should produce exactly one PDF, got ${plots*.name}"
+
+            assert tables[0].name == "prepost.tsv" : "Unexpected stub TSV name: ${tables[0].name}"
+            assert plots[0].name == "prepost.pdf" : "Unexpected stub PDF name: ${plots[0].name}"
+        }
+    }
+}

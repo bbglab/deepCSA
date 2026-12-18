@@ -232,7 +232,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Key columns** (in `selection/omega/estimator/output_mle.<sample>.tsv` and the cohort tables):
 
 | Column | Meaning |
-|---|---|
+| --- | --- |
 | `dnds` | Point estimate of the selection ratio. |
 | `lower` / `upper` | Confidence interval. |
 | `pvalue` | P-value for `dnds != 1`. |
@@ -259,7 +259,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Fitting methods.** For each gene (and for the all-samples pooled estimate), dN/dS is computed with four complementary methods, each reported under its own suffix:
 
 | Suffix | Method | Model |
-|---|---|---|
+| --- | --- | --- |
 | `dndscv` | `fit_dndscv` | Poisson penalised LRT; the MAP neutral density plays a pivotal role. Closest to a verbatim dNdScv. |
 | `map` | `fit_map` | Gamma–Poisson (negative-binomial) LRT with the MAP neutral density. |
 | `posmar` | `fit_posterior_marginal` | **USE THIS ONE** Gamma–Poisson LRT where the gamma component is the *posterior* of the background gamma per gene (a posterior-marginal model). |
@@ -268,7 +268,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Where to find it.** `selection/omega_covariates/` — one set of files **per group** (the group name is taken from your `features_groups_list`):
 
 | Output | Content |
-|---|---|
+| --- | --- |
 | `data.<group>.tsv` | Parsed and augmented sample–gene table (counts, offsets, PC1–PC20). |
 | `omega.<group>.tsv` | Per sample–gene dN/dS estimates (skipped when `omega_covariates_all_samples = true`). |
 | `omega.<group>.grouped.tsv` | Per-gene dN/dS estimates with all samples in the group pooled. |
@@ -276,7 +276,7 @@ An optional covariate model (`selection/omega_covariates/`) regresses omega agai
 **Key columns** (in `omega.<group>.tsv` / `omega.<group>.grouped.tsv`). For each method suffix `<m>` ∈ {`dndscv`, `map`, `posmar`, `loc`} and each consequence `<c>` ∈ {`mis`, `trunc`}:
 
 | Column | Meaning |
-|---|---|
+| --- | --- |
 | `omega_<c>_<m>` | Point estimate of the dN/dS ratio. |
 | `low_<c>_<m>` / `high_<c>_<m>` | Profile-likelihood confidence interval. |
 | `pval_<c>_<m>` | Likelihood-ratio-test p-value for `omega > 1` (positive selection). |
@@ -441,7 +441,7 @@ and mutated-cell estimates with extra caution, and check `qc/contamination/` and
 The `qc/` directory collects all quality-control views. **Run through this list before trusting any biological conclusion.**
 
 | QC output | What it checks | What to look for |
-|---|---|---|
+| --- | --- | --- |
 | `qc/metrics_vs_depth/` | Whether mutation density and omega estimates are confounded by sequencing depth. | Samples/genes whose metric values drift with depth should be treated with caution (or excluded). |
 | `qc/mutdensityqc/` | Density distributions per sample and per gene. | Outlier samples or genes with extreme values should be treated carefully. |
 | `qc/trinucleotide_proportions/` | Trinucleotide composition of the panel vs the genome. | Large deviations indicate that your panel or regions are very distinct from the whole-genome nucleotide content and thus not representative enough. |
