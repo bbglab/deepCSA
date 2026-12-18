@@ -8,23 +8,7 @@ This summary QC includes as of now:
 -   Depth distribution of all samples and genes, with outliers highlighted.
 -   Mutation density distribution of all samples and genes, with outliers highlighted.
 -   Scatter plot of mutation density vs depth for all samples (third page).
-
-Command-line Arguments
-----------------------
-depth-per-sample : str
-    Path to the `<prefix>.avgdepth_per_sample.tsv` depth summary (columns `SAMPLE_ID`, `avg_depth_sample`).
-depth-per-gene : str
-    Path to the `<prefix>.avgdepth_per_gene.tsv` depth summary (columns `GENE`, `MEAN_GENE_DEPTH`).
-mutdensities : str, optional
-    Path to `all_mutdensities.tsv`. Omit it when mutation density was not computed: the report then has one page.
-groups : str
-    Path to the groups JSON file; its `all_samples` key gives the sample list.
-run-info : str
-    Path to the run description JSON written by the pipeline (`summaryQcRunInfo` in
-    `subworkflows/local/utils_nfcore_deepcsa`): pipeline version, Nextflow version, profile, run date
-    and all pipeline params under `params`.
-output : str
-    Output PDF path (default: `summary_QC.pdf`).
+-   Mutation filtering (last page): % of mutations removed per sample and per gene, and the hotspots removed.
 
 Authors
 -------
@@ -52,13 +36,14 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
+from matplotlib.ticker import MaxNLocator
 
 from qc_mutation_densities import filter_mutdensities, z_score_log10 
 
-# Published folders, relative to the run outdir.
-DEPTH_SUMMARY_DIR = "depths/summary"  # conf/results_outputs.config, DEPTHSSUMMARY
-MUTDENSITY_DIR = "mutdensity"         # workflows/deepcsa.nf, collectFile storeDir
-FILTERING_DIR = "qc/mutation_filtering"  # conf/modules.config, FILTERINGREPORT publishDir
+# Published folders, relative to the run outdir. To add them below the plots
+DEPTH_SUMMARY_DIR = "depths/summary"
+MUTDENSITY_DIR = "mutdensity"
+FILTERING_DIR = "qc/mutation_filtering"
 
 # region -> (display label, colour)
 CATEGORIES = {
@@ -98,6 +83,8 @@ ROW_LINE = 0.016
 VALUE_X = 0.20              # x of the values in the run description
 DEPTH_NOTE_LINES = 6
 DENSITY_NOTE_LINES = 3
+FILTER_NOTE_LINES = 3
+FILTER_COLOR = "#8c6bb1"
 
 
 def read_depth(path: str, id_col: str, value_col: str) -> pd.Series:
@@ -181,7 +168,7 @@ def read_mutdensities(path: str) -> pd.DataFrame:
 
 def read_filtering_counts(path: str) -> pd.DataFrame:
     """
-    Read the counts of calls before and after filtering from the filtering report.
+    Read the counts of mutations before and after filtering from the filtering report.
 
     Parameters
     ----------
@@ -194,7 +181,7 @@ def read_filtering_counts(path: str) -> pd.DataFrame:
 
 def read_hotspots_removed(path: str) -> pd.DataFrame:
     """
-    Read the removed calls at a hotspot from the filtering report.
+    Read the removed mutations at a hotspot from the filtering report.
 
     Parameters
     ----------
@@ -300,9 +287,9 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
 
 def removed_proportions(counts: pd.DataFrame, genes: list[str]) -> tuple[pd.Series, pd.Series]:
     """
-    Get the % of calls removed by filtering per sample and per panel gene.
+    Get the % of mutations removed by filtering per sample and per panel gene.
 
-    Calls outside the consensus panel are not in `PRE`, so they count neither as before nor as removed.
+    Mutations outside the consensus panel are not in `PRE`, so they count neither as before nor as removed.
 
     Parameters
     ----------
@@ -320,31 +307,54 @@ def removed_proportions(counts: pd.DataFrame, genes: list[str]) -> tuple[pd.Seri
     )
 
 
-def hotspots_per_sample(hotspots: pd.DataFrame, samples: list[str]) -> tuple[pd.Series, pd.Series]:
+def hotspot_mutations_per_sample(hotspots: pd.DataFrame, samples: list[str]) -> pd.Series:
     """
-    Count the distinct hotspots removed in each sample, by a filter and because they are outside the panel.
+    Count the hotspot mutations removed in each sample, whatever the reason (a filter, outside the panel, other).
 
-    Several calls at one hotspot in a sample count once. Calls removed without a filter flag (`removed_other`)
-    are in neither count.
+    Parameters
+    ----------
+    hotspots : pandas.DataFrame
+        Table from `read_hotspots_removed`, one row per removed (sample, mutation).
+    samples : list of str
+        Samples of the run; samples without a removed hotspot mutation get 0, samples not in the list are left out.
+
+    Returns
+    -------
+    pandas.Series
+        Removed hotspot mutations, indexed by `samples`.
+    """
+    return hotspots["SAMPLE_ID"].value_counts().reindex(samples, fill_value=0).astype(int)
+
+
+def removal_reasons(hotspots: pd.DataFrame) -> pd.Series:
+    """
+    Name why each removed hotspot mutation is removed: outside the panel, the first filter that removes it (the
+    criteria are listed in the order they are applied), or no filter flag (removed otherwise).
 
     Parameters
     ----------
     hotspots : pandas.DataFrame
         Table from `read_hotspots_removed`.
-    samples : list of str
-        Samples of the run; samples without a removed hotspot get 0, samples not in the list are left out.
+
+    Returns
+    -------
+    pandas.Series
+        One reason per row of `hotspots`.
     """
-    distinct = hotspots.drop_duplicates(["SAMPLE_ID", "HOTSPOT_NAME", "STATUS"])
-    return tuple(
-        distinct.loc[distinct["STATUS"] == status, "SAMPLE_ID"].value_counts()
-        .reindex(samples, fill_value=0).astype(int)
-        for status in ["filtered", "not_covered"]
+    first_criterion = hotspots["CRITERIA"].fillna("").str.split(",").str[0].to_numpy(dtype=object)
+    reasons = np.select(
+        [hotspots["STATUS"] == "not_covered", hotspots["STATUS"] == "removed_other"],
+        ["outside the panel", "no filter flag"],
+        default=first_criterion,
     )
+    return pd.Series(reasons, index=hotspots.index)
 
 
-def top_removed_hotspots(hotspots: pd.DataFrame, n_samples: int, n: int = 10) -> list[tuple[str, str]]:
+def top_removed_hotspot_mutations(
+    hotspots: pd.DataFrame, n_samples: int, n: int = 10
+) -> list[tuple[str, str, str, str]]:
     """
-    Get the hotspots removed in the most samples, whatever the reason.
+    Get the hotspot mutations removed in the most samples, with the reason that removes each in most of its samples.
 
     Parameters
     ----------
@@ -353,16 +363,23 @@ def top_removed_hotspots(hotspots: pd.DataFrame, n_samples: int, n: int = 10) ->
     n_samples : int
         Number of samples of the run, the denominator of the counts.
     n : int, optional
-        Number of hotspots to return.
+        Number of mutations to return.
 
     Returns
     -------
     list of tuple
-        `(HOTSPOT_NAME, "k / n_samples")`, most samples first, ties by name.
+        `(MUT_ID, HOTSPOT_NAME, main reason, "k / n_samples")`, most samples first, ties by `MUT_ID`.
     """
-    per_hotspot = hotspots.groupby("HOTSPOT_NAME")["SAMPLE_ID"].nunique().reset_index(name="SAMPLES")
-    top = per_hotspot.sort_values(["SAMPLES", "HOTSPOT_NAME"], ascending=[False, True], kind="stable").head(n)
-    return [(name, f"{k} / {n_samples}") for name, k in zip(top["HOTSPOT_NAME"], top["SAMPLES"])]
+    calls = hotspots.assign(REASON=removal_reasons(hotspots))
+    per_mutation = calls.groupby("MUT_ID").agg(HOTSPOT=("HOTSPOT_NAME", "first"), SAMPLES=("SAMPLE_ID", "nunique"))
+    top = per_mutation.reset_index().sort_values(["SAMPLES", "MUT_ID"], ascending=[False, True], kind="stable")
+    rows = []
+    for mutation, hotspot, k in top.head(n).itertuples(index=False):
+        # most common reason over the mutation's samples, ties by name
+        reasons = calls.loc[calls["MUT_ID"] == mutation, "REASON"].value_counts().sort_index()
+        rows.append((mutation, hotspot, reasons.idxmax(), f"{k} / {n_samples}"))
+    return rows
+
 
 def run_description_rows(run_info: dict, n_samples: int) -> list[tuple[str, list[str]]]:
     """
@@ -593,7 +610,7 @@ def wrap(lines: list[str], width: float) -> list[str]:
     return wrapped
 
 
-def draw_source(fig: Figure, x: float, top: float, width: float, source: str) -> float:
+def draw_source(fig: Figure, x: float, top: float, width: float, source: str, label: str = "Source:") -> float:
     """
     Draw a "Source:" line in black, the label in bold and the published path(s) in monospace.
 
@@ -609,13 +626,15 @@ def draw_source(fig: Figure, x: float, top: float, width: float, source: str) ->
         Available width, in figure units.
     source : str
         Published path(s) holding the numbers.
+    label : str, optional
+        Bold label before the path(s).
 
     Returns
     -------
     float
         Bottom edge of the line(s), in figure units.
     """
-    label = fig.text(x, top, "Source:", fontsize=7.8, weight="bold", color="black", va="top")
+    label = fig.text(x, top, label, fontsize=7.8, weight="bold", color="black", va="top")
     label_width = label.get_window_extent(renderer=fig.canvas.get_renderer()).width / fig.bbox.width
     x_path = x + label_width + 0.006
     y = top
@@ -949,18 +968,123 @@ def draw_density_page(
     return notes
 
 
+def draw_filtering_page(
+    fig: Figure, counts: pd.DataFrame, hotspots: pd.DataFrame | None, genes: list[str], rng: np.random.Generator
+) -> list[str]:
+    """
+    Draw the mutation filtering section on the last page: % of mutations removed per sample and per panel gene, then
+    the hotspot mutations removed per sample and the hotspot mutations removed in most samples.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Page to draw on.
+    counts : pandas.DataFrame
+        Table from `read_filtering_counts`; its `sample` rows give the samples.
+    hotspots : pandas.DataFrame or None
+        Table from `read_hotspots_removed`, or None when hotspots were not annotated.
+    genes : list of str
+        Panel genes (from the per-gene depth table); the per-gene violin is restricted to them.
+    rng : numpy.random.Generator
+        Generator for the jitter.
+    """
+    source = f"{FILTERING_DIR}/prepost.counts.tsv"
+    fig.text(LEFT, 0.905, "Mutations removed by filtering (FILTER tags, depth and somatic VAF cuts), on the consensus "
+             "panel", fontsize=8.5, color=TEXT2)
+    notes = []
+    per_sample, per_gene = removed_proportions(counts, genes)
+    for x, title, label, values, where in [
+        (0.11, "Per sample", "Samples", per_sample, "per sample"),
+        (0.58, "Per panel gene (samples pooled)", "Genes", per_gene, "per gene"),
+    ]:
+        ax = fig.add_axes([x, 0.70, 0.36, 0.17])
+        ax.set_title(title, fontsize=10, weight="bold", loc="left")
+        (unlabelled,) = draw_violins(ax, [(label, values, iqr_outliers(values), FILTER_COLOR)], rng,
+                                     ylabel="% of mutations removed")
+        ax.set_ylim(0, 100)
+        notes += panel_notes(f"{where}, % removed", values, unlabelled)
+    draw_legend(fig, 0.672)
+    y = draw_notes(fig, 0.655, notes, max_lines=FILTER_NOTE_LINES, source=source)
+    y = draw_text_block(fig, LEFT, y - 0.01, RIGHT - LEFT, "What this shows and what to look for", [
+        "% removed = mutations removed by filtering / mutations before filtering, counting each (sample, mutation) once. "
+        "Mutations outside the consensus panel are left out of both. Per gene: panel genes only.",
+        "Outliers: below Q1 - 1.5×IQR or above Q3 + 1.5×IQR of the plotted values.",
+    ], source=source)
+
+    top = y - 0.05
+    if hotspots is None:
+        note = "Hotspots were not annotated in this run (`--hotspots_annotation`)."
+        fig.text(LEFT, top, note, fontsize=9, color=TEXT, va="top")
+        return notes + [note]
+
+    samples = counts.loc[counts["LEVEL"] == "sample", "KEY"].tolist()
+    fig.text(LEFT, top, "Hotspot mutations (--hotspots_definition_file) with a call removed", fontsize=8.5,
+             color=TEXT2, va="top")
+    ax = fig.add_axes([0.11, top - 0.255, 0.16, 0.20])
+    ax.set_title("Per sample", fontsize=10, weight="bold", loc="left")
+    per_sample_removed = hotspot_mutations_per_sample(hotspots, samples)
+    (unlabelled,) = draw_violins(ax, [("Samples", per_sample_removed, iqr_outliers(per_sample_removed), FILTER_COLOR)],
+                                 rng, ylabel="Hotspot mutations removed")
+    ax.set_ylim(0, max(1, per_sample_removed.max()) * 1.08)  # counts: from 0, at least 0 to 1
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    hotspot_notes = panel_notes("hotspot mutations removed per sample", per_sample_removed, unlabelled)
+
+    # table of the hotspot mutations removed in most samples, right of the violin
+    x_table, table_top = 0.36, top - 0.035
+    fig.text(x_table, table_top, "Most common mutations in hotspots removed", fontsize=9, weight="bold", color=TEXT,
+             va="top")
+    rows = top_removed_hotspot_mutations(hotspots, len(samples))
+    row_y = table_top - 0.03
+    if rows:
+        headers = ["Mutation", "Hotspot", "Main reason", "Removed in"]
+        cells = [[mutation if len(mutation) <= 22 else mutation[:21] + "…", hotspot, reason, fraction]
+                 for mutation, hotspot, reason, fraction in rows]
+        ys = [row_y - ROW_LINE * (i + 1) for i in range(len(cells))]
+        renderer = fig.canvas.get_renderer()
+        # columns placed left to right, each as wide as its widest cell; the counts are right-aligned on RIGHT
+        x = x_table
+        for column, header in enumerate(headers[:-1]):
+            texts = [fig.text(x, row_y, header, fontsize=6.8, weight="bold", color=TEXT, va="top")]
+            texts += [fig.text(x, y, cell[column], fontsize=6.4, color=TEXT, va="top") for y, cell in zip(ys, cells)]
+            x += max(t.get_window_extent(renderer=renderer).width for t in texts) / fig.bbox.width + 0.01
+        fig.text(RIGHT, row_y, headers[-1], fontsize=6.8, weight="bold", color=TEXT, va="top", ha="right")
+        for y, cell in zip(ys, cells):
+            fig.text(RIGHT, y, cell[-1], fontsize=6.4, color=TEXT, va="top", ha="right")
+        fig.add_artist(Line2D([x_table, RIGHT], [row_y - ROW_LINE + 0.003] * 2, transform=fig.transFigure,
+                              color=GRID, linewidth=1))
+        row_y = ys[-1] - ROW_LINE
+        reason_note = ("Main reason: what removes the mutation in most of its samples: outside the panel, the first "
+                       "filter that flags it (in the order they are applied), or no filter flag (removed otherwise).")
+        # wrap counts 7.8 pt characters: 6.4 pt text fits 7.8 / 6.4 times as many
+        for line in wrap([reason_note], (RIGHT - x_table) * 7.8 / 6.4):
+            fig.text(x_table, row_y, line, fontsize=6.4, color=TEXT2, va="top")
+            row_y -= NOTE_LINE
+    else:
+        note = "No hotspot mutations were removed."
+        fig.text(x_table, row_y, note, fontsize=8, color=TEXT, va="top")
+        hotspot_notes.append(note)
+
+    draw_legend(fig, top - 0.302)
+    y = draw_notes(fig, top - 0.319, [n for n in hotspot_notes if n != "No hotspot mutations were removed."],
+                   max_lines=2, source=f"{FILTERING_DIR}/prepost.hotspots_removed.tsv")
+    draw_source(fig, LEFT, min(y, row_y) - 0.01, RIGHT - LEFT, f"{FILTERING_DIR}/prepost.hotspots_removed.tsv", label="More detail:")
+    return notes + hotspot_notes
+
+
 def build_report(
     depth_sample: pd.Series,
     depth_gene: pd.Series,
     samples: list[str],
     mutden: pd.DataFrame | None,
+    filtering_counts: pd.DataFrame,
+    hotspots: pd.DataFrame | None,
     run_info: dict,
     output: str,
     depth_prefix: str = "all_samples.exons_cons",
 ) -> dict:
     """
     Write the summary QC PDF: run description and depth QC on page 1; when mutation density was computed,
-    mutation density on page 2 and mutation density vs depth on page 3.
+    mutation density on page 2 and mutation density vs depth on page 3; mutation filtering on the last page.
 
     Parameters
     ----------
@@ -972,6 +1096,11 @@ def build_report(
         Samples of the run (`all_samples` group).
     mutden : pandas.DataFrame or None
         Mutation density table, or None when mutation density was not computed.
+    filtering_counts : pandas.DataFrame
+        Counts table of the filtering report (`read_filtering_counts`).
+    hotspots : pandas.DataFrame or None
+        Removed hotspot mutations of the filtering report (`read_hotspots_removed`), or None when hotspots were not
+        annotated.
     run_info : dict
         Run description from the pipeline (see `run_description_rows`).
     output : str
@@ -985,7 +1114,7 @@ def build_report(
         `{"pages": int, "notes": list of str}`: number of pages written and every note line drawn under a plot.
     """
     rng = np.random.default_rng(0)
-    n_pages = 1 if mutden is None else 3
+    n_pages = 2 if mutden is None else 4
     depth_sources = (
         f"{DEPTH_SUMMARY_DIR}/{depth_prefix}.avgdepth_per_sample.tsv",
         f"{DEPTH_SUMMARY_DIR}/{depth_prefix}.avgdepth_per_gene.tsv",
@@ -1013,6 +1142,12 @@ def build_report(
             notes += draw_scatter_page(fig, mutden, samples, all_values, all_flags)
             pdf.savefig(fig)
             plt.close(fig)
+
+        section = 3 if mutden is None else 5
+        fig = new_page(run_info, f"{section}  Mutation filtering", n_pages, n_pages)
+        notes += draw_filtering_page(fig, filtering_counts, hotspots, list(depth_gene.index), rng)
+        pdf.savefig(fig)
+        plt.close(fig)
     return {"pages": n_pages, "notes": notes}
 
 
@@ -1025,6 +1160,10 @@ def build_report(
               help="all_mutdensities.tsv; omit it when mutation density was not computed")
 @click.option("--groups", required=True, type=click.Path(exists=True),
               help="Groups JSON file; its all_samples key gives the sample list")
+@click.option("--filtering-counts", required=True, type=click.Path(exists=True),
+              help="prepost.counts.tsv from the filtering report")
+@click.option("--hotspots-removed", required=False, default=None, type=click.Path(exists=True),
+              help="prepost.hotspots_removed.tsv; omit it when hotspots were not annotated")
 @click.option("--run-info", required=True, type=click.Path(exists=True),
               help="Run description JSON written by the pipeline")
 @click.option("--output", default="summary_QC.pdf", show_default=True, type=click.Path(), help="Output PDF path")
@@ -1033,6 +1172,8 @@ def main(
     depth_per_gene: str,
     mutdensities: str | None,
     groups: str,
+    filtering_counts: str,
+    hotspots_removed: str | None,
     run_info: str,
     output: str,
 ) -> None:
@@ -1044,6 +1185,8 @@ def main(
         read_depth(depth_per_gene, "GENE", "MEAN_GENE_DEPTH"),
         read_samples(groups),
         read_mutdensities(mutdensities) if mutdensities else None,
+        read_filtering_counts(filtering_counts),
+        read_hotspots_removed(hotspots_removed) if hotspots_removed else None,
         read_run_info(run_info),
         output,
         depth_prefix=Path(depth_per_sample).name.removesuffix(".avgdepth_per_sample.tsv"),
