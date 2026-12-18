@@ -11,18 +11,6 @@ its (SAMPLE_ID, MUT_ID) pair and gets one STATUS:
 -   `filtered`: removed and flagged by at least one filter criterion.
 -   `removed_other`: removed without any criterion flag (blacklist, downsampling, germline VAF cut, ...).
 
-This filtering report includes as of now:
--   `prepost.mutations.tsv.gz`: one row per call of the pre-filter MAF with its STATUS, the criteria that
-    flag it and whether its mutation is kept in some samples and removed in others.
--   `prepost.counts.tsv`: calls before (PRE) and after (POST) filtering for the cohort, each sample and each
-    gene (genes with most removed calls first), told apart by the LEVEL column.
--   `prepost.criteria.tsv`: the impact of each filter criterion, in the order they are applied.
--   `prepost.hotspots_removed.tsv`: the calls at a hotspot that are removed, per sample (only with
-    `--hotspots_annotation`).
--   `prepost.report.pdf`: the figures, appended one after the other: where the calls go, consequence of the
-    calls outside the panel, hotspot calls removed per sample (only with `--hotspots_annotation`), overlap
-    between criteria, VAF of the removed calls, and VAF of the calls flagged by each criterion.
-
 Authors
 -------
 Author  : Ferriol Calvet (@FerriolCalvet)
@@ -120,6 +108,22 @@ HOTSPOT_TABLE_COLUMNS = KEY + [
     "DEPTH",
     "ALT_DEPTH",
 ]
+
+# mutant reads (ALT_DEPTH) of a kept call: (column, legend label, lowest, highest)
+READ_CLASSES = [
+    ("KEPT_1", "1", 1, 1),
+    ("KEPT_2", "2", 2, 2),
+    ("KEPT_3_5", "3–5", 3, 5),
+    ("KEPT_6_PLUS", "6+", 6, np.inf),
+]
+# columns of prepost.recurrent_kept.tsv and prepost.inconsistent.tsv
+RECURRENCE_COLUMNS = (
+    ["MUT_ID", "GENE", "CONSEQUENCE", "SAMPLES_KEPT", "SAMPLES_REMOVED"]
+    + [column for column, _, _, _ in READ_CLASSES]
+    + ["ALT_DEPTH_MEDIAN", "ALT_DEPTH_MAX"]
+)
+TOP_RECURRENT = 20  # mutations shown in each recurrence figure
+MIN_RECURRENT_SAMPLES = 2  # a mutation kept in a single sample does not recur
 
 STATUS_COLORS = {
     "pass": "#8C8C8C",
@@ -349,6 +353,96 @@ def removed_hotspot_calls(mutations: pd.DataFrame) -> pd.DataFrame:
     calls = mutations[mutations[HOTSPOT_COLUMN].notna() & (mutations["STATUS"] != "pass")]
     columns = [column for column in HOTSPOT_TABLE_COLUMNS if column in calls.columns]
     return calls[columns].sort_values(["SAMPLE_ID", HOTSPOT_COLUMN, "MUT_ID"]).reset_index(drop=True)
+
+
+def recurrence_summary(mutations: pd.DataFrame) -> pd.DataFrame:
+    """
+    Count, per mutation, the samples where it is kept and removed, and the kept samples per class of mutant reads.
+
+    Only calls inside the consensus panel are counted: a position outside it is outside it in every sample.
+    Each (SAMPLE_ID, MUT_ID) is one call, so counting calls counts samples.
+
+    Parameters
+    ----------
+    mutations : pandas.DataFrame
+        Table from `build_mutation_table`, with `ALT_DEPTH` and `canonical_Consequence_single` columns.
+    """
+    calls = mutations.loc[
+        mutations["STATUS"] != NOT_COVERED,
+        ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL", "canonical_Consequence_single"],
+    ]
+    kept = calls["STATUS"] == "pass"
+    alt_depth = pd.to_numeric(calls["ALT_DEPTH"]).where(kept)  # removed calls do not count in the read classes
+    missing = int((kept & alt_depth.isna()).sum())
+    if missing:
+        LOG.info("%d kept calls have no ALT_DEPTH: counted as kept, in no read class", missing)
+
+    table = pd.DataFrame(
+        {
+            "MUT_ID": calls["MUT_ID"],
+            "GENE": calls["canonical_SYMBOL"].astype(object),
+            "CONSEQUENCE": calls["canonical_Consequence_single"].astype(object),
+            "SAMPLES_KEPT": kept,
+            "SAMPLES_REMOVED": ~kept,
+            "ALT_DEPTH": alt_depth,
+        }
+    )
+    for column, _, lowest, highest in READ_CLASSES:
+        table[column] = alt_depth.between(lowest, highest)
+
+    counted = ["SAMPLES_KEPT", "SAMPLES_REMOVED"] + [column for column, _, _, _ in READ_CLASSES]
+    summary = table.groupby("MUT_ID", sort=False).agg(
+        GENE=("GENE", "first"),
+        CONSEQUENCE=("CONSEQUENCE", "first"),
+        **{column: (column, "sum") for column in counted},
+        ALT_DEPTH_MEDIAN=("ALT_DEPTH", "median"),
+        ALT_DEPTH_MAX=("ALT_DEPTH", "max"),
+    )
+    summary[["GENE", "CONSEQUENCE"]] = summary[["GENE", "CONSEQUENCE"]].fillna("-")
+    summary[counted] = summary[counted].astype(int)
+    return summary.reset_index()[RECURRENCE_COLUMNS]
+
+
+def _rank(summary: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """
+    Sort mutations by two count columns, largest first, then by `MUT_ID`.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        Rows of `recurrence_summary`.
+    by : list of str
+        The two count columns, the first deciding the order.
+    """
+    return summary.sort_values(by + ["MUT_ID"], ascending=[False, False, True], kind="stable").reset_index(drop=True)
+
+
+def recurrent_kept_mutations(summary: pd.DataFrame) -> pd.DataFrame:
+    """
+    Select the mutations kept in at least `MIN_RECURRENT_SAMPLES` samples, most kept first.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        Table from `recurrence_summary`.
+    """
+    recurrent = summary[summary["SAMPLES_KEPT"] >= MIN_RECURRENT_SAMPLES]
+    return _rank(recurrent, ["SAMPLES_KEPT", "SAMPLES_REMOVED"])
+
+
+def inconsistent_mutations(summary: pd.DataFrame) -> pd.DataFrame:
+    """
+    Select the mutations kept in some samples and removed in others, most removed first.
+
+    These are the mutations of the calls flagged `INCONSISTENT` by `build_mutation_table`.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        Table from `recurrence_summary`.
+    """
+    inconsistent = summary[(summary["SAMPLES_KEPT"] > 0) & (summary["SAMPLES_REMOVED"] > 0)]
+    return _rank(inconsistent, ["SAMPLES_REMOVED", "SAMPLES_KEPT"])
 
 
 def _append(pdf: PdfPages, fig: Figure) -> None:
