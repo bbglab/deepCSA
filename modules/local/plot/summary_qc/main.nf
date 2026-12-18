@@ -10,6 +10,10 @@ process SUMMARY_QC {
     val (has_mutdensities)
     path (groups_json)
     path (run_info)
+    path (filtering_counts)
+    // staged apart: when absent it is the same placeholder file as `mutdensities`
+    path (hotspots_removed, stageAs: 'hotspots/*')
+    val (has_hotspots)
 
     output:
     path "summary_QC.pdf"   , emit: pdf
@@ -18,6 +22,7 @@ process SUMMARY_QC {
     script:
     // Only pass the mutation densities when they were computed (a placeholder is staged otherwise)
     def mutdensities_arg = has_mutdensities ? "--mutdensities ${mutdensities}" : ""
+    def hotspots_arg = has_hotspots ? "--hotspots-removed ${hotspots_removed}" : ""
     """
     qc_summary.py \\
                 --depth-per-sample ${depth_per_sample} \\
@@ -25,6 +30,8 @@ process SUMMARY_QC {
                 ${mutdensities_arg} \\
                 --groups ${groups_json} \\
                 --run-info ${run_info} \\
+                --filtering-counts ${filtering_counts} \\
+                ${hotspots_arg} \\
                 --output summary_QC.pdf
 
     cat <<-END_VERSIONS > versions.yml

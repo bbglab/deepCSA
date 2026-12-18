@@ -196,5 +196,6 @@ workflow MUTATION_PREPROCESSING {
     all_raw_vep_annotation  = SUMANNOTATION.out.tab_all
     bedfile_clean           = bedfile_updated
     clean_maf_all_samples   = clean_muts_all_samples
+    filtering_tables        = FILTERINGREPORT.out.comparison_tables
 
 }

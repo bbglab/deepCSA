@@ -660,13 +660,22 @@ workflow DEEPCSA {
                 // DNA2PROTEINMAPPING.out.depths_exons_positions
                 )
 
+    // the filtering report tables read by the summary: counts always, removed hotspots only with hotspot annotation
+    filtering_tables = MUT_PREPROCESSING.out.filtering_tables.flatMap { _meta, tables -> tables }
+    filtering_counts = filtering_tables.filter { table -> table.name.endsWith('.counts.tsv') }.first()
+    hotspots_removed = filtering_tables.filter { table -> table.name.endsWith('.hotspots_removed.tsv') }
+                        .ifEmpty(file("${projectDir}/assets/placeholder_no_file.tsv", checkIfExists: true)).first()
+
     SUMMARYQC(
                 PLOTDEPTHSEXONSCONS.out.average_depth_sample.map { _meta, depth_per_sample -> depth_per_sample }.first(),
                 PLOTDEPTHSEXONSCONS.out.average_depth_gene.map { _meta, depth_per_gene -> depth_per_gene }.first(),
                 all_mutdensities_file.ifEmpty(file("${projectDir}/assets/placeholder_no_file.tsv", checkIfExists: true)).first(),
                 run_mutdensity,
                 TABLE2GROUP.out.json_allgroups.first(),
-                channel.of(summaryQcRunInfo()).collectFile(name: 'run_info.json').first()
+                channel.of(summaryQcRunInfo()).collectFile(name: 'run_info.json').first(),
+                filtering_counts,
+                hotspots_removed,
+                params.hotspots_annotation
                 )
 
     if (params.omega || params.oncodrive3d || params.oncodrivefml || params.indels || run_mutdensity) {
