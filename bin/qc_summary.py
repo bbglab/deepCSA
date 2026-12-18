@@ -71,7 +71,9 @@ GENE_REGIONS = ["synonymous", "non_protein_affecting"]
 IQR_FACTOR = 1.5
 ZSCORE_THRESHOLD = 2
 MIN_POINTS = 3
-LABEL_CAP = 10  # name labels per plot, shared evenly by its violins
+LABEL_CAP = 8  # name labels per violin
+SCATTER_LABEL_CAP = 15  # name labels on the density vs depth scatter
+LABEL_SIZE = 5  # pt, outlier name labels
 
 TEXT, TEXT2, GRID, POINT, OUTLIER = "#191919", "#666666", "#e6e6e6", "#8a8a8a", "#dc3c3d"
 DEPTH_COLOR = CATEGORIES["all"][1]
@@ -94,7 +96,7 @@ NOTE_LINE = 0.013
 ROW_LINE = 0.016
 VALUE_X = 0.20              # x of the values in the run description
 DEPTH_NOTE_LINES = 6
-DENSITY_NOTE_LINES = 16
+DENSITY_NOTE_LINES = 3
 
 
 def read_depth(path: str, id_col: str, value_col: str) -> pd.Series:
@@ -115,7 +117,8 @@ def read_depth(path: str, id_col: str, value_col: str) -> pd.Series:
     pandas.Series
         Depth values (float) indexed by the string ids.
     """
-    df = pd.read_csv(path, sep="\t", dtype={id_col: str}, keep_default_na=False)
+    # only empty cells are missing: an id such as "NA" stays a string, an empty value becomes NaN
+    df = pd.read_csv(path, sep="\t", dtype={id_col: str}, keep_default_na=False, na_values=[""])
     return pd.Series(df[value_col].astype(float).values, index=df[id_col].astype(str))
 
 
@@ -170,7 +173,7 @@ def read_mutdensities(path: str) -> pd.DataFrame:
         Mutation density table with `SAMPLE_ID` and `GENE` read as strings.
     """
     return pd.read_csv(
-        path, sep="\t", dtype={"SAMPLE_ID": str, "GENE": str}, keep_default_na=False
+        path, sep="\t", dtype={"SAMPLE_ID": str, "GENE": str}, keep_default_na=False, na_values=[""]
     )
 
 
@@ -391,7 +394,7 @@ def draw_violins(
     """
     Draw one violin per panel with a narrow box, every value as a jittered dot, and red outliers.
 
-    The `LABEL_CAP` name labels of the axes are shared evenly by its violins, most extreme outliers first.
+    Each violin labels its `LABEL_CAP` most extreme outliers.
 
     Parameters
     ----------
@@ -412,7 +415,6 @@ def draw_violins(
         Outliers left without a name label, per panel.
     """
     texts, unlabelled, dots_x, dots_y = [], [], [], []
-    cap = LABEL_CAP // len(panels)
     for i, (label, values, flags, color) in enumerate(panels):
         if len(values) == 0:
             ax.text(i, 0.5, "No data", transform=ax.get_xaxis_transform(), ha="center", color=TEXT2)
@@ -437,9 +439,10 @@ def draw_violins(
         ax.scatter(x[out], vals[out], s=30, color=OUTLIER, edgecolors="white", linewidths=0.8, zorder=4)
         dots_x += list(x)
         dots_y += list(vals)
-        labelled, rest = select_labels(values, flags, cap=cap, log=log_extremes)
+        labelled, rest = select_labels(values, flags, log=log_extremes)
         positions = dict(zip(values.index.astype(str), zip(x, vals)))
-        texts += [ax.text(*positions[name], name, color=OUTLIER, fontsize=7.5, weight="bold") for name in labelled]
+        texts += [ax.text(*positions[name], name, color=OUTLIER, fontsize=LABEL_SIZE, weight="bold")
+                  for name in labelled]
         unlabelled.append(rest)
     ax.set_xticks(range(len(panels)), [p[0] for p in panels])
     ax.set_xlim(-0.6, len(panels) - 0.4)
@@ -771,8 +774,8 @@ def draw_scatter_page(
     out = pts.index.isin(all_flags[all_flags].index)
     ax.scatter(pts.x[~out], pts.y[~out], s=14, color=POINT, alpha=0.8, linewidths=0)
     ax.scatter(pts.x[out], pts.y[out], s=32, color=OUTLIER, edgecolors="white", linewidths=0.8)
-    labelled, _ = select_labels(all_values, all_flags, log=True)
-    texts = [ax.text(pts.loc[n, "x"], pts.loc[n, "y"], n, color=OUTLIER, fontsize=7.5, weight="bold")
+    labelled, _ = select_labels(all_values, all_flags, cap=SCATTER_LABEL_CAP, log=True)
+    texts = [ax.text(pts.loc[n, "x"], pts.loc[n, "y"], n, color=OUTLIER, fontsize=LABEL_SIZE, weight="bold")
              for n in labelled if n in pts.index]
     place_labels(ax, texts, list(pts.x), list(pts.y))
     if pts.empty:
@@ -821,8 +824,8 @@ def draw_density_page(
              fontsize=8.5, color=TEXT2)
     notes = []
     for rect, title, mode, regions, panel_genes, where in [
-        ([0.10, 0.52, 0.50, 0.35], "Per sample", "per_sample", list(CATEGORIES), None, "per sample"),
-        ([0.68, 0.52, 0.26, 0.35], "Per gene (samples pooled)", "per_gene", GENE_REGIONS, genes, "per gene"),
+        ([0.10, 0.56, RIGHT - 0.10, 0.31], "Per sample", "per_sample", list(CATEGORIES), None, "per sample"),
+        ([0.10, 0.145, 0.36, 0.27], "Per gene (samples pooled)", "per_gene", GENE_REGIONS, genes, "per gene"),
     ]:
         ax = fig.add_axes(rect)
         ax.set_title(title, fontsize=10, weight="bold", loc="left")
@@ -833,13 +836,12 @@ def draw_density_page(
             tick = label.replace("-", "-\n", 1) if "affecting" in label else label
             panels.append((tick, values, flags, color))
             zeros.append(zero_ids)
-        unlabelled = draw_violins(ax, panels, rng, ylabel="Mutations per Mb" if mode == "per_sample" else "",
-                                  log_extremes=True)
+        unlabelled = draw_violins(ax, panels, rng, ylabel="Mutations per Mb", log_extremes=True)
         for region, (_, values, _, _), rest, zero_ids in zip(regions, panels, unlabelled, zeros):
             notes += panel_notes(f"{where}, {CATEGORIES[region][0]}", values, rest, zero_ids)
-    draw_legend(fig, 0.465)
-    y = draw_notes(fig, 0.445, notes, max_lines=DENSITY_NOTE_LINES, source=source)
-    draw_text_block(fig, LEFT, y - 0.01, RIGHT - LEFT,
+    draw_legend(fig, 0.51)
+    draw_notes(fig, 0.492, notes, max_lines=DENSITY_NOTE_LINES, source=source)
+    draw_text_block(fig, 0.52, 0.44, RIGHT - 0.52,
                     "What this shows and what to look for", [
         "Mutation density = distinct SNVs / sequenced bases × 10⁶, per category of positions "
         "(all, protein-affecting, non-protein-affecting, synonymous).",
