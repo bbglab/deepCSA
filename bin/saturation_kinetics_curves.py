@@ -111,22 +111,13 @@ def collect_vep(vep_filename):
     return dg
 
 
-def load_mutabilities(relative_mutability_file, omega_mutability_file, panel_df, sample):
-    # retrieve relative mutability
-    LOG.debug("Reading relative mutability from %s", relative_mutability_file)
-    mutability_raw = pd.read_csv(relative_mutability_file, sep='\t',
-                                 header=None, names=['CHROM', 'POS', 'REF', 'ALT', 'MUTABILITY'])
-    LOG.debug("Relative mutability table: %d rows", mutability_raw.shape[0])
-
-    n_before = mutability_raw.shape[0]
-    mutability_raw = pd.merge(mutability_raw, panel_df, on=['CHROM', 'POS', 'REF', 'ALT'], how='inner')
-    LOG.debug("Relative mutability after merging with the panel: %d rows (%d dropped)",
-              mutability_raw.shape[0], n_before - mutability_raw.shape[0])
-    mutability_raw = mutability_raw.rename(columns={sample: "MUTABILITY"})
-
+def load_mutabilities(omega_mutability_file):
+    LOG.debug("Reading omega mutability from %s", omega_mutability_file)
     synonymous_mutation_rate = pd.read_csv(omega_mutability_file, sep='\t')
+    synonymous_mutation_rate = synonymous_mutation_rate[~synonymous_mutation_rate["GENE"].str.contains("--")]
+    LOG.debug("Omega mutability table: %d rows", synonymous_mutation_rate.shape[0])
 
-    return mutability_raw, synonymous_mutation_rate
+    return synonymous_mutation_rate
 
 def load_panel(consensus_panel_file, depths_file, samples_group, vep_annotations):
 
@@ -333,15 +324,55 @@ def plot_slope_comparison(gene, x_empirical, y_empirical, y_theoretical,
         plt.close(fig)
 
 
+def plot_theoretical_empirical(gene, impact, sites, x_empirical, mean, err_low, err_high,
+                                x_theoretical, 
+                                  y_unique_neutral, pdf=None, logscale=False):
+    
+    LOG.info("\tPlotting empirical and theoretical curves")
+    # plot
+    fig, ax1 = plt.subplots(figsize=(2,2))
+    ax1.set_xscale('log')
+    if logscale:
+        ax1.set_yscale('log')
+
+    # empirical
+    ax1.scatter(x_empirical[:-1], mean[:-1], label='downsampling', color='brown', s=5)
+    ax1.scatter(x_empirical[-1], mean[-1], label='observed', color='white', edgecolors='brown', alpha=1, s=100)
+    for i, m in enumerate(x_empirical[:-2]):
+        plt.vlines(m, err_low[i], err_high[i], color='brown', lw=1)
+
+    # theoretical
+
+    ax1.plot(x_theoretical, y_unique_neutral, color='grey', lw=2, label='neutral theoretical', alpha=0.5)  # neutral
+    if sites == 'residue':
+        ax1.set_ylabel('proportion of\nmutated residues')
+    elif sites == 'genomic':
+        ax1.set_ylabel('proportion of\nmutated nucleotides')
+    
+    ax1.set_xlabel('depth per residue')
+
+    ax1.spines['top'].set_visible(False)
+    ax1.spines['right'].set_visible(False)
+
+    ax1.set_ylim(0,1)
+    ax1.set_xlim(x_theoretical[0], x_theoretical[-1])
+
+    plt.title(f"{gene} ({impact}, {sites})")
+
+    if pdf is not None:
+        pdf.savefig(fig, bbox_inches='tight', dpi=300)
+
+    plt.close(fig)
+
 
 # theoretical neutral vs empirical discovery curves
 # Create a PDF to save the plots
 def main_empirical(sample,
                    mutations_df, panel_df,
-                   omega_syn_rates, mutability_all,
+                   omega_syn_rates,
                    subsampling_rates,
                    sites='genomic', impact = "protein_affecting", logscale=False, genes_list = None,
-                   empirical_pdf=None, combined_pdf=None, slope_pdf=None,
+                   combined_pdf=None, slope_pdf=None,
                    output_folder = '.'
                    ):
 
@@ -363,28 +394,15 @@ def main_empirical(sample,
         gene_start = time.perf_counter()
         try:
             LOG.info("Plotting for %s:", gene)
-            plot_empirical_discovery(gene, mutations_df, panel_df, subsampling_rates, sites=sites,
-                                     impact=impact, pdf=empirical_pdf)
-
             # LOG.debug("Gene %s: reading synonymous mutation rates from %s", gene, )
             
             synonymous_mutation_rate = omega_syn_rates[omega_syn_rates['GENE'] == gene]
-            mutability_gene = mutability_all[mutability_all['GENE'] == gene]
-            LOG.debug("Gene %s: %d mutability rows before merging mutation rates",
+            mutability_gene = panel_df[panel_df['GENE'] == gene]
+            LOG.debug("Gene %s: %d panel rows before merging mutation rates",
                       gene, mutability_gene.shape[0])
+
             mutability_gene = pd.merge(mutability_gene, synonymous_mutation_rate[['CONTEXT_MUT', sample]], on=['CONTEXT_MUT'], how='left')
             mutability_gene.rename(columns={sample: 'MUTRATE'}, inplace=True)
-
-            # # discard positions in non-CDS regions, probably splicing and intronic
-            # n_before = mutability_gene.shape[0]
-            # mutability_gene = mutability_gene[(mutability_gene['AACHANGE'] != '-') & (~mutability_gene['AACHANGE'].isnull())]
-            # LOG.debug("Gene %s: removed %d non-CDS positions", gene, n_before - mutability_gene.shape[0])
-
-            # # keep only sites of interest
-            # n_before = mutability_gene.shape[0]
-            # mutability_gene = mutability_gene[mutability_gene["IMPACT"].isin(CONSEQUENCES_CATEGORIES[impact])]
-            # LOG.debug("Gene %s: kept %d/%d sites for impact=%s",
-            #           gene, mutability_gene.shape[0], n_before, impact)
 
             if sites == 'residue':
                 mutability_gene = mutability_gene.groupby(['GENE', 'RESIDUE']).agg({'MUTRATE': 'sum', 'DEPTH': 'mean'}).reset_index()
@@ -399,7 +417,7 @@ def main_empirical(sample,
                 LOG.info("\tRemoving %d positions with 0 depth", int(zero_depth_mask.sum()))
                 mutability_gene = mutability_gene[~zero_depth_mask]
 
-            mutability_gene['MUTABILITY'] = mutability_gene.apply(lambda s: (s['MUTRATE'] / s['DEPTH']), axis=1)
+            mutability_gene['MUTABILITY'] = mutability_gene['MUTRATE'] / mutability_gene['DEPTH']
             LOG.debug("Gene %s: %d sites after depth filtering, mean depth %.2f",
                       gene, mutability_gene.shape[0], mutability_gene['DEPTH'].mean())
 
@@ -409,6 +427,7 @@ def main_empirical(sample,
                 mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'POS', 'VAF']], on=['GENE', 'POS'], how='left')
             elif sites == 'aminoacid_change':
                 mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'AACHANGE', 'VAF']], on=['GENE', 'AACHANGE'], how='left')
+            mutability_gene["VAF"] = mutability_gene["VAF"].fillna(0)
 
             # neutral rate
             mutability_gene['RATE_NEUTRAL'] = mutability_gene['MUTABILITY']
@@ -473,42 +492,10 @@ def main_empirical(sample,
                     'PROPORTION_HIGH': np.nan,
                     'IS_OBSERVED': False,
                 })
-
-            LOG.info("\tPlotting empirical and theoretical curves")
-            # plot
-            fig, ax1 = plt.subplots(figsize=(2,2))
-            ax1.set_xscale('log')
-            if logscale:
-                ax1.set_yscale('log')
-
-            # empirical
-            ax1.scatter(x_empirical[:-1], mean[:-1], label='downsampling', color='brown', s=5)
-            ax1.scatter(x_empirical[-1], mean[-1], label='observed', color='white', edgecolors='brown', alpha=1, s=100)
-            for i, m in enumerate(x_empirical[:-2]):
-                plt.vlines(m, err_low[i], err_high[i], color='brown', lw=1)
-
-            # theoretical
-
-            ax1.plot(x_theoretical, y_unique_neutral, color='grey', lw=2, label='neutral theoretical', alpha=0.5)  # neutral
-            if sites == 'residue':
-                ax1.set_ylabel('proportion of\nmutated residues')
-            elif sites == 'genomic':
-                ax1.set_ylabel('proportion of\nmutated nucleotides')
             
-            ax1.set_xlabel('depth per residue')
-
-            ax1.spines['top'].set_visible(False)
-            ax1.spines['right'].set_visible(False)
-
-            ax1.set_ylim(0,1)
-            ax1.set_xlim(x_theoretical[0], x_theoretical[-1])
-
-            plt.title(f"{gene} ({impact}, {sites})")
-
-            if combined_pdf is not None:
-                combined_pdf.savefig(fig, bbox_inches='tight', dpi=300)
-
-            plt.close(fig)
+            # plot empirical and theoretical curves together
+            plot_theoretical_empirical(gene, impact, sites, x_empirical, mean, err_low, err_high,
+                                        x_theoretical, y_unique_neutral, pdf=combined_pdf)
 
             # slope comparison plot
             plot_slope_comparison(gene, x_empirical, mean, y_theoretical_at_empirical,
@@ -581,7 +568,6 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regi
 @click.option("--consensus-panel-file", required=True, type=click.Path(exists=True),help="Path to the exons consensus panel file")
 @click.option("--depths-file", required=True, type=click.Path(exists=True),help="Path to the depths file")
 @click.option("--omega-mutability-file", required=True, type=click.Path(exists=True),help="Path to the omega mutability file")
-@click.option("--relative-mutability-file", required=True, type=click.Path(exists=True),help="Path to the relative mutability file")
 @click.option("--resolution", type=click.Choice(['genomic', 'residue', 'aminoacid_change', 'genomic,residue',
                                                  'genomic,residue,aminoacid_change']), show_default=True,
                                                  default='genomic,residue', help="either genomic or residue based sites")
@@ -589,7 +575,7 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regi
 @click.option("--log-level", type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False),
               default="INFO", show_default=True, help="Logging verbosity (DEBUG prints detailed progress information).")
 def cli(somatic_mutations_file, vep_file, consensus_panel_file,
-        omega_mutability_file, relative_mutability_file,
+        omega_mutability_file,
         depths_file, resolution, group_name, log_level,
         ):
     logging.getLogger().setLevel(log_level.upper())
@@ -598,9 +584,9 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
     subsampling_rates = np.logspace(-2, np.log10(0.9), num=20)
 
     LOG.info("Analyzing %s", group_name)
-    LOG.debug("Input files: mutations=%s, vep=%s, panel=%s, depths=%s, omega_mutability=%s, relative_mutability=%s",
+    LOG.debug("Input files: mutations=%s, vep=%s, panel=%s, depths=%s, omega_mutability=%s",
               somatic_mutations_file, vep_file, consensus_panel_file, depths_file,
-              omega_mutability_file, relative_mutability_file)
+              omega_mutability_file)
     LOG.debug("Resolution=%s, group_name=%s, subsampling rates=%s",
               resolution, group_name, np.array2string(subsampling_rates, precision=4))
 
@@ -613,7 +599,7 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
     df_panel_orig = load_panel(consensus_panel_file, depths_file, group_name, vep)
     LOG.info("Panel loaded with %d sites", df_panel_orig.shape[0])
 
-    relative_mutability, omega_gene_mutabilities = load_mutabilities(relative_mutability_file, omega_mutability_file, df_panel_orig, group_name)
+    omega_gene_mutabilities = load_mutabilities(omega_mutability_file)
 
     curves_folder = f'{group_name}.curves'
     os.makedirs(curves_folder, exist_ok=True)
@@ -625,8 +611,6 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         LOG.debug("Processing impact category '%s'", impact)
         df_panel = df_panel_orig[df_panel_orig["IMPACT"].isin(CONSEQUENCES_CATEGORIES[impact])]
 
-        relative_mutability_panel = relative_mutability[relative_mutability["IMPACT"].isin(CONSEQUENCES_CATEGORIES[impact])]
-    
         LOG.info("Panel filtered with %d sites for %s mutations", df_panel.shape[0], impact)
         mutations_lite = pd.merge(mutations, 
                             df_panel[['CHROM', 'POS', 'REF', 'ALT', 'DEPTH', 'GENE', 'AACHANGE', 'RESIDUE']],
@@ -662,16 +646,14 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         for specific_resolution in resolution.split(","):
             LOG.info("Plotting empirical discovery for %s sites", specific_resolution)
             LOG.debug("Writing PDFs to %s/%s_%s_*.pdf", curves_folder, specific_resolution, impact)
-            with PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_empirical.pdf') as empirical_pdf, \
-                 PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_theoretical_empirical.pdf') as combined_pdf, \
+            with PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_theoretical_empirical.pdf') as combined_pdf, \
                  PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_slopes.pdf') as slope_pdf:
                 main_empirical(group_name, mutations_dict[specific_resolution], df_panel_dict[specific_resolution],
-                            omega_gene_mutabilities, relative_mutability_panel, 
+                            omega_gene_mutabilities,
                             subsampling_rates,
                             sites=specific_resolution,
                             impact = impact,
                             logscale=False,
-                            empirical_pdf=empirical_pdf,
                             combined_pdf=combined_pdf,
                             slope_pdf=slope_pdf,
                             output_folder = curves_folder

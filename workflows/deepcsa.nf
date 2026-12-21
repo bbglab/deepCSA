@@ -691,7 +691,6 @@ workflow DEEPCSA {
                         ENRICHPANELS.out.dna2protein_mapping_depth_exons,
                         group_keys_ch,
                         annotated_depths,
-                        relative_mutabilities,
                         omega_mutabilities,
                         MUT_PREPROCESSING.out.clean_maf_all_samples
                         )

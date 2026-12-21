@@ -27,7 +27,6 @@ workflow PLOTTING_SUMMARY {
     exons_depths_df
     groups_channel
     depths_indv
-    relative_mutability
     omega_mutabilities
     all_clean_mutations
 
@@ -83,8 +82,7 @@ workflow PLOTTING_SUMMARY {
             full_panel_rich,
             expanded_panel,
             depths_indv,
-            omega_mutabilities,
-            relative_mutability
+            omega_mutabilities
         )
     }
 

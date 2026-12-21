@@ -11,7 +11,6 @@ workflow SATURATION_ANALYSIS {
     expanded_panel
     depths_indv
     omega_mutabilities
-    relative_mutability
 
     main:
     
@@ -20,7 +19,6 @@ workflow SATURATION_ANALYSIS {
     groups_mutations
     .join(depths_indv)
     .join(omega_mutabilities)
-    .join(relative_mutability)
     .set { groups_mutations_depths_n_mutability }
 
     SATURATIONKINETICS(groups_mutations_depths_n_mutability, full_panel_rich, expanded_panel)
