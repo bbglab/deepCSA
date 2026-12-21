@@ -22,12 +22,12 @@ The three test samples (`P19_0002_BDO_01`, `P19_0002_BTR_01`, `P19_0003_BDO_01`)
 
 Locally committed inputs under [tests/test_data/](../tests/test_data/) only contain the small CSV samplesheets and one toy MAF used by the validation-failure tests:
 
-| File | Purpose |
-|---|---|
-| `input.csv` | Samplesheet with `sample,vcf,bam` columns referring to internal IRB paths (not used by the public CI tests). |
-| `input_maf.csv` | Samplesheet with `sample,vcf` columns pointing to remote VCFs from `bbglab/DeepClone_protocol`. Used by the MAF-input test. |
-| `input_no_bam.csv` | Same as `input_maf.csv`, used by the VCF-without-BAM tests. |
-| `test_mutations.maf` | Tiny MAF used only by the parameter-validation failure tests (3, 4, 5). |
+| File                 | Purpose                                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `input.csv`          | Samplesheet with `sample,vcf,bam` columns referring to internal IRB paths (not used by the public CI tests).                |
+| `input_maf.csv`      | Samplesheet with `sample,vcf` columns pointing to remote VCFs from `bbglab/DeepClone_protocol`. Used by the MAF-input test. |
+| `input_no_bam.csv`   | Same as `input_maf.csv`, used by the VCF-without-BAM tests.                                                                 |
+| `test_mutations.maf` | Tiny MAF used only by the parameter-validation failure tests (3, 4, 5).                                                     |
 
 ## Remote-fetching convention
 
@@ -53,14 +53,14 @@ validation {
 
 The five nf-test cases cover all three [input scenarios](input_scenarios.md) plus three validation-failure paths:
 
-| Test | Scenario covered | Inputs |
-|---|---|---|
-| TEST 1 — basic MAF processing | Scenario 3 (cohort MAF + depths) | `input_maf.csv` + remote MAF + remote depths |
-| TEST 1b — VCF + depths | Scenario 2 (VCF + precomputed depths) | `input_no_bam.csv` + remote depths |
-| TEST 2 — omega run | Scenario 3 with `omega = true` | same as TEST 1 |
-| TEST 3 — `--input_maf` without `--use_custom_depths` | Validation failure | `input_maf.csv` + local toy MAF |
-| TEST 4 — VCF samplesheet without BAMs and `use_custom_depths = false` | Validation failure | `input_no_bam.csv` |
-| TEST 5 — `use_custom_depths = true` without a depths table | Validation failure | `input_no_bam.csv` |
+| Test                                                                  | Scenario covered                      | Inputs                                       |
+| --------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------- |
+| TEST 1 — basic MAF processing                                         | Scenario 3 (cohort MAF + depths)      | `input_maf.csv` + remote MAF + remote depths |
+| TEST 1b — VCF + depths                                                | Scenario 2 (VCF + precomputed depths) | `input_no_bam.csv` + remote depths           |
+| TEST 2 — omega run                                                    | Scenario 3 with `omega = true`        | same as TEST 1                               |
+| TEST 3 — `--input_maf` without `--use_custom_depths`                  | Validation failure                    | `input_maf.csv` + local toy MAF              |
+| TEST 4 — VCF samplesheet without BAMs and `use_custom_depths = false` | Validation failure                    | `input_no_bam.csv`                           |
+| TEST 5 — `use_custom_depths = true` without a depths table            | Validation failure                    | `input_no_bam.csv`                           |
 
 Snapshots (MD5 of selected outputs) are stored in [tests/deepcsa.nf.test.snap](../tests/deepcsa.nf.test.snap).
 

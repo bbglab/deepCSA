@@ -19,9 +19,9 @@ metrics:
     file: all_omegas_global_loc.tsv
     global_loc: true
     impact:
-    - missense
-    - truncating
-    - nonsynonymous_splice
+      - missense
+      - truncating
+      - nonsynonymous_splice
     metric_name: omega
     multi: false
     samples_total_by: included

@@ -7,17 +7,15 @@ import os
 import time
 
 import click
-
+import matplotlib
 import numpy as np
 import pandas as pd
 
-import matplotlib
 matplotlib.use("Agg")  # headless execution inside containers
 import matplotlib.pyplot as plt
+import tensorflow_probability as tfp
 from matplotlib.backends.backend_pdf import PdfPages
 
-import tensorflow as tf
-import tensorflow_probability as tfp
 tfd = tfp.distributions
 
 
@@ -32,16 +30,16 @@ logging.getLogger("matplotlib").setLevel(logging.WARNING)
 logging.getLogger("tensorflow").setLevel(logging.WARNING)
 
 
-
 ## FIXME right now, truncating and nonsense contain exactly the same sites as we are filtering
 # for the Amino_acids column to be different from "-" which is the case in most essential splice positions
 CONSEQUENCES_CATEGORIES = {
-    'protein_affecting' : { 'nonsense', 'missense', 'essential_splice', 'protein_altering_variant'},
-    'nonsense': {'nonsense'},
-    'truncating': {'nonsense', 'essential_splice'},
-    'missense' : { 'missense' },
-    'synonymous' : { 'synonymous' }
+    "protein_affecting": {"nonsense", "missense", "essential_splice", "protein_altering_variant"},
+    "nonsense": {"nonsense"},
+    "truncating": {"nonsense", "essential_splice"},
+    "missense": {"missense"},
+    "synonymous": {"synonymous"},
 }
+
 
 def prob_min_uniform_sample_below_cut_vec(N, n, cut):
     """
@@ -49,9 +47,9 @@ def prob_min_uniform_sample_below_cut_vec(N, n, cut):
     Vectorized version for speed up.
     Computed for arrays of (N, n, cut) triples.
     """
-    N = np.asarray(N, dtype=int) # depth of the site/residue/...
-    n = np.asarray(n, dtype=int) # depth that we want (downsampled depth)
-    cut = np.asarray(cut, dtype=int) # alt depth
+    N = np.asarray(N, dtype=int)  # depth of the site/residue/...
+    n = np.asarray(n, dtype=int)  # depth that we want (downsampled depth)
+    cut = np.asarray(cut, dtype=int)  # alt depth
 
     out = np.zeros_like(N, dtype=float)
     out[cut >= N] = 1.0
@@ -59,79 +57,86 @@ def prob_min_uniform_sample_below_cut_vec(N, n, cut):
 
     for j in np.where(valid)[0]:
         k = np.arange(int(n[j]))
-        
+
         # compute probability of observing zero reads
-        log_terms = np.log(N[j] - cut[j] - k) - np.log(N[j] - k) 
+        log_terms = np.log(N[j] - cut[j] - k) - np.log(N[j] - k)
 
         # compute probability of observing the mutation (at least one read)
         out[j] = 1 - np.exp(log_terms.sum())
 
     return out
 
+
 def load_mutations(somatic_mutations_file):
     LOG.debug("Reading somatic mutations from %s", somatic_mutations_file)
-    somatic_mutations = pd.read_csv(somatic_mutations_file, sep='\t', low_memory=False)
+    somatic_mutations = pd.read_csv(somatic_mutations_file, sep="\t", low_memory=False)
     LOG.debug("Somatic mutations table: %d rows x %d columns", *somatic_mutations.shape)
 
-    mutations = somatic_mutations[(somatic_mutations['TYPE'] == 'SNV')]
-    LOG.debug("Kept %d/%d SNVs (dropped %d non-SNV records)",
-              mutations.shape[0], somatic_mutations.shape[0],
-              somatic_mutations.shape[0] - mutations.shape[0])
+    mutations = somatic_mutations[(somatic_mutations["TYPE"] == "SNV")]
+    LOG.debug(
+        "Kept %d/%d SNVs (dropped %d non-SNV records)",
+        mutations.shape[0],
+        somatic_mutations.shape[0],
+        somatic_mutations.shape[0] - mutations.shape[0],
+    )
 
-    mutations_lite = mutations[['CHROM', 'POS', 'REF', 'ALT', 'SAMPLE_ID', 'ALT_DEPTH', 'ALT_DEPTH_AM']]
+    mutations_lite = mutations[["CHROM", "POS", "REF", "ALT", "SAMPLE_ID", "ALT_DEPTH", "ALT_DEPTH_AM"]]
 
     # this means we are counting all the mutated reads as sort of independent mutation events
     # ALT_DEPTH_AM is not used
-    mutations_lite = mutations_lite.groupby(by=['CHROM', 'POS', 'REF', 'ALT']
-                                            ).agg({'ALT_DEPTH_AM': 'sum', 'ALT_DEPTH': 'sum'}).reset_index()
+    mutations_lite = (
+        mutations_lite.groupby(by=["CHROM", "POS", "REF", "ALT"])
+        .agg({"ALT_DEPTH_AM": "sum", "ALT_DEPTH": "sum"})
+        .reset_index()
+    )
     LOG.debug("Collapsed mutations to %d unique CHROM/POS/REF/ALT sites", mutations_lite.shape[0])
     return mutations_lite
 
 
 def get_aachange_format(r):
 
-    if r['Protein_position'] == '-':
-        return '-'
-    elif len(r['Amino_acids']) == 1: # synonymous
-        return r['Amino_acids'] + r['Protein_position'] + r['Amino_acids']
+    if r["Protein_position"] == "-":
+        return "-"
+    elif len(r["Amino_acids"]) == 1:  # synonymous
+        return r["Amino_acids"] + r["Protein_position"] + r["Amino_acids"]
     else:
-        return r['Amino_acids'].split('/')[0] + r['Protein_position'] + r['Amino_acids'].split('/')[1]
+        return r["Amino_acids"].split("/")[0] + r["Protein_position"] + r["Amino_acids"].split("/")[1]
 
 
 def collect_vep(vep_filename):
     LOG.debug("Reading VEP annotations from %s", vep_filename)
-    vep_panel = pd.read_csv(vep_filename, sep='\t')
+    vep_panel = pd.read_csv(vep_filename, sep="\t")
     LOG.debug("VEP table: %d rows x %d columns", *vep_panel.shape)
 
-    dg = vep_panel[['CHROM', 'POS', 'REF', 'ALT', 'Protein_position', 'Amino_acids', 'GENE']].copy()
-    dg['POS'] = dg['POS'].astype(int)
-    dg['AACHANGE'] = dg.apply(get_aachange_format, axis=1)
-    LOG.debug("VEP annotations collected for %d variants (%d distinct genes)",
-              dg.shape[0], dg['GENE'].nunique())
+    dg = vep_panel[["CHROM", "POS", "REF", "ALT", "Protein_position", "Amino_acids", "GENE"]].copy()
+    dg["POS"] = dg["POS"].astype(int)
+    dg["AACHANGE"] = dg.apply(get_aachange_format, axis=1)
+    LOG.debug("VEP annotations collected for %d variants (%d distinct genes)", dg.shape[0], dg["GENE"].nunique())
     return dg
 
 
 def load_mutabilities(omega_mutability_file):
     LOG.debug("Reading omega mutability from %s", omega_mutability_file)
-    synonymous_mutation_rate = pd.read_csv(omega_mutability_file, sep='\t')
+    synonymous_mutation_rate = pd.read_csv(omega_mutability_file, sep="\t")
     synonymous_mutation_rate = synonymous_mutation_rate[~synonymous_mutation_rate["GENE"].str.contains("--")]
     LOG.debug("Omega mutability table: %d rows", synonymous_mutation_rate.shape[0])
 
     return synonymous_mutation_rate
 
+
 def load_panel(consensus_panel_file, depths_file, samples_group, vep_annotations):
 
     LOG.debug("Reading consensus panel from %s", consensus_panel_file)
-    df_panel = pd.read_csv(consensus_panel_file, sep='\t')
+    df_panel = pd.read_csv(consensus_panel_file, sep="\t")
     LOG.debug("Consensus panel: %d rows x %d columns", *df_panel.shape)
 
     # remove subgenic regions
     n_before = df_panel.shape[0]
-    df_panel = df_panel[~df_panel['GENE'].str.contains("--")]
+    df_panel = df_panel[~df_panel["GENE"].str.contains("--")]
     LOG.debug("Removed %d subgenic-region rows from the panel", n_before - df_panel.shape[0])
 
     LOG.debug("Reading depths from %s", depths_file)
-    df_depth = pd.read_csv(depths_file, sep='\t')
+    df_depth = pd.read_csv(depths_file, sep="\t")
     LOG.debug("Depths table: %d rows x %d columns", *df_depth.shape)
 
     n_zero_depth = int(sum(df_depth[samples_group] == 0))
@@ -139,23 +144,31 @@ def load_panel(consensus_panel_file, depths_file, samples_group, vep_annotations
     df_depth = df_depth[df_depth[samples_group] != 0]
 
     n_before = df_panel.shape[0]
-    df_panel = df_panel.merge(df_depth[['CHROM', 'POS', samples_group]], on=['CHROM', 'POS'], how='inner')
-    LOG.debug("Panel after merging depths: %d rows (%d dropped by the inner join)",
-              df_panel.shape[0], n_before - df_panel.shape[0])
+    df_panel = df_panel.merge(df_depth[["CHROM", "POS", samples_group]], on=["CHROM", "POS"], how="inner")
+    LOG.debug(
+        "Panel after merging depths: %d rows (%d dropped by the inner join)",
+        df_panel.shape[0],
+        n_before - df_panel.shape[0],
+    )
 
-    df_panel.rename(columns={samples_group: 'DEPTH'}, inplace=True)
+    df_panel.rename(columns={samples_group: "DEPTH"}, inplace=True)
     n_before = df_panel.shape[0]
-    df_panel = df_panel.merge(vep_annotations[['CHROM', 'POS', 'REF', 'ALT', 'Protein_position', 'AACHANGE', 'GENE']], 
-                              on=['CHROM', 'POS', 'REF', 'ALT', 'GENE'],
-                              how='left')
-    LOG.debug("Panel after merging VEP annotations: %d rows (%d added by the left join)",
-              df_panel.shape[0], df_panel.shape[0] - n_before)
-    
+    df_panel = df_panel.merge(
+        vep_annotations[["CHROM", "POS", "REF", "ALT", "Protein_position", "AACHANGE", "GENE"]],
+        on=["CHROM", "POS", "REF", "ALT", "GENE"],
+        how="left",
+    )
+    LOG.debug(
+        "Panel after merging VEP annotations: %d rows (%d added by the left join)",
+        df_panel.shape[0],
+        df_panel.shape[0] - n_before,
+    )
+
     # FIXME
     # this results in a loss of several sites that could be essential_splice sites,
     # since those are not necessaarily mapped to protein coordinates or residues
     n_before = df_panel.shape[0]
-    df_panel = df_panel[df_panel['AACHANGE'] != '-']
+    df_panel = df_panel[df_panel["AACHANGE"] != "-"]
     LOG.debug("Removed %d sites without a protein-level AACHANGE", n_before - df_panel.shape[0])
 
     # TODO
@@ -164,37 +177,32 @@ def load_panel(consensus_panel_file, depths_file, samples_group, vep_annotations
     df_panel.dropna(inplace=True)
     LOG.debug("Dropped %d rows containing NA values", n_before - df_panel.shape[0])
 
-    df_panel['RESIDUE'] = df_panel['Protein_position'].astype(str)
-    df_panel.drop('Protein_position', axis = 'columns', inplace = True)
-    LOG.debug("Final panel: %d sites across %d genes", df_panel.shape[0], df_panel['GENE'].nunique())
+    df_panel["RESIDUE"] = df_panel["Protein_position"].astype(str)
+    df_panel.drop("Protein_position", axis="columns", inplace=True)
+    LOG.debug("Final panel: %d sites across %d genes", df_panel.shape[0], df_panel["GENE"].nunique())
     return df_panel
 
 
-
-
-def empirical_discovery_index_curve(gene, mutations, df_panel,
-                                    subsampling_rates,
-                                    replicates=100, sites='genomic'):
+def empirical_discovery_index_curve(gene, mutations, df_panel, subsampling_rates, replicates=100, sites="genomic"):
 
     df = mutations
-    df = df[df['GENE'] == gene]
+    df = df[df["GENE"] == gene]
 
     dg = df_panel
-    dg = dg[dg['GENE'] == gene]
+    dg = dg[dg["GENE"] == gene]
 
     size = dg.shape[0]
-    mean_depth = df['DEPTH'].mean()
+    mean_depth = df["DEPTH"].mean()
 
-    LOG.debug("Gene %s: %d mutated sites, %d panel sites, mean depth %.2f",
-              gene, df.shape[0], size, mean_depth)
+    LOG.debug("Gene %s: %d mutated sites, %d panel sites, mean depth %.2f", gene, df.shape[0], size, mean_depth)
 
     if size == 0:
         LOG.warning("Gene %s has no sites in the panel; the discovery curve will be empty", gene)
 
     x, mean, err_low, err_high = [], [], [], []
-    
+
     for i, p in enumerate(subsampling_rates):
-        dist_bernoulli = tfd.Bernoulli(probs=df[f'UNIQUE_RATE_{i}'].values)
+        dist_bernoulli = tfd.Bernoulli(probs=df[f"UNIQUE_RATE_{i}"].values)
         unique_mutations = np.sum(dist_bernoulli.sample(sample_shape=(replicates,)), axis=1)
         y = list(unique_mutations / size)
         mean += [np.mean(y)]
@@ -231,8 +239,9 @@ def compute_interval_slopes(x, y):
     valid = np.isfinite(d_log) & (d_log > 0) & np.isfinite(d_y)
     slopes[valid] = d_y[valid] / d_log[valid]
     midpoints = interval_midpoints(x)
-    LOG.debug("Computed %d interval slopes (%d valid, %d NaN)",
-              slopes.size, int(valid.sum()), int(slopes.size - valid.sum()))
+    LOG.debug(
+        "Computed %d interval slopes (%d valid, %d NaN)", slopes.size, int(valid.sum()), int(slopes.size - valid.sum())
+    )
     return midpoints, slopes
 
 
@@ -248,37 +257,47 @@ def interval_mid_values(y):
     return 0.5 * (y[:-1] + y[1:])
 
 
-def plot_empirical_discovery(gene, mutations, df_panel, subsampling_rates, sites='genomic',
-                             impact="protein_affecting",
-                             pdf=None):
+def plot_empirical_discovery(
+    gene, mutations, df_panel, subsampling_rates, sites="genomic", impact="protein_affecting", pdf=None
+):
     LOG.info("\tPlotting empirical discovery")
-    x, mean, err_low, err_high = empirical_discovery_index_curve(gene, mutations, df_panel, subsampling_rates, sites = sites)
+    x, mean, err_low, err_high = empirical_discovery_index_curve(
+        gene, mutations, df_panel, subsampling_rates, sites=sites
+    )
     LOG.debug("Gene %s: empirical curve has %d points", gene, len(x))
-    fig, ax1 = plt.subplots(figsize=(2,2))
+    fig, ax1 = plt.subplots(figsize=(2, 2))
 
     ax1.scatter(x, mean, s=50)
     for i, m in enumerate(x):
         ax1.vlines(m, err_low[i], err_high[i])
-        
-    ax1.set_xscale('log')
-    if sites == 'residue':
-        ax1.set_ylabel('proportion of\nmutated residues')
-    elif sites == 'genomic':
-        ax1.set_ylabel('proportion of\nmutated nucleotides')
-  
-    ax1.set_xlabel('depth per residue')
-    ax1.spines['top'].set_visible(False)
-    ax1.spines['right'].set_visible(False)
+
+    ax1.set_xscale("log")
+    if sites == "residue":
+        ax1.set_ylabel("proportion of\nmutated residues")
+    elif sites == "genomic":
+        ax1.set_ylabel("proportion of\nmutated nucleotides")
+
+    ax1.set_xlabel("depth per residue")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
     ax1.set_ylim(0, max(err_high) * 1.1)
     plt.title(f"{gene} ({impact}, {sites})")
     if pdf is not None:
-        pdf.savefig(fig, bbox_inches='tight', dpi=300)
+        pdf.savefig(fig, bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
-def plot_slope_comparison(gene, x_empirical, y_empirical, y_theoretical,
-                          slopes_empirical, slopes_theoretical,
-                          sites='genomic', impact="protein_affecting", pdf=None):
+def plot_slope_comparison(
+    gene,
+    x_empirical,
+    y_empirical,
+    y_theoretical,
+    slopes_empirical,
+    slopes_theoretical,
+    sites="genomic",
+    impact="protein_affecting",
+    pdf=None,
+):
     """
     Compare the rate of change (log-space slope) of the empirical curve against
     the theoretical neutral curve, computed over the same intervals.
@@ -293,103 +312,106 @@ def plot_slope_comparison(gene, x_empirical, y_empirical, y_theoretical,
     proportions_empirical = interval_mid_values(y_empirical)
     proportions_theoretical = interval_mid_values(y_theoretical)
 
-    if sites == 'residue':
-        proportion_label = 'proportion of\nmutated residues'
+    if sites == "residue":
+        proportion_label = "proportion of\nmutated residues"
     else:
-        proportion_label = 'proportion of\nmutated nucleotides'
+        proportion_label = "proportion of\nmutated nucleotides"
 
     panels = [
-        ('depth per residue', midpoints, midpoints, True),
+        ("depth per residue", midpoints, midpoints, True),
         (proportion_label, proportions_empirical, proportions_theoretical, False),
     ]
 
     for xlabel, x_emp, x_theo, logx in panels:
-        LOG.debug("Gene %s: slope panel '%s' (%d points)", gene, xlabel.replace('\n', ' '), len(x_emp))
+        LOG.debug("Gene %s: slope panel '%s' (%d points)", gene, xlabel.replace("\n", " "), len(x_emp))
         fig, ax1 = plt.subplots(figsize=(3, 2.5))
 
-        ax1.scatter(x_emp, slopes_empirical, color='brown', s=25, label='empirical')
-        ax1.plot(x_theo, slopes_theoretical, color='grey', lw=2, alpha=0.5, label='neutral theoretical')
+        ax1.scatter(x_emp, slopes_empirical, color="brown", s=25, label="empirical")
+        ax1.plot(x_theo, slopes_theoretical, color="grey", lw=2, alpha=0.5, label="neutral theoretical")
 
         if logx:
-            ax1.set_xscale('log')
+            ax1.set_xscale("log")
         ax1.set_xlabel(xlabel)
-        ax1.set_ylabel('rate of change\n(Δ proportion / Δ log10 depth)')
-        ax1.spines['top'].set_visible(False)
-        ax1.spines['right'].set_visible(False)
-        ax1.legend(loc='best', fontsize=6)
+        ax1.set_ylabel("rate of change\n(Δ proportion / Δ log10 depth)")
+        ax1.spines["top"].set_visible(False)
+        ax1.spines["right"].set_visible(False)
+        ax1.legend(loc="best", fontsize=6)
 
         plt.title(f"{gene} ({impact}, {sites})")
         if pdf is not None:
-            pdf.savefig(fig, bbox_inches='tight', dpi=300)
+            pdf.savefig(fig, bbox_inches="tight", dpi=300)
         plt.close(fig)
 
 
-def plot_theoretical_empirical(gene, impact, sites, x_empirical, mean, err_low, err_high,
-                                x_theoretical, 
-                                  y_unique_neutral, pdf=None, logscale=False):
-    
+def plot_theoretical_empirical(
+    gene, impact, sites, x_empirical, mean, err_low, err_high, x_theoretical, y_unique_neutral, pdf=None, logscale=False
+):
+
     LOG.info("\tPlotting empirical and theoretical curves")
     # plot
-    fig, ax1 = plt.subplots(figsize=(2,2))
-    ax1.set_xscale('log')
+    fig, ax1 = plt.subplots(figsize=(2, 2))
+    ax1.set_xscale("log")
     if logscale:
-        ax1.set_yscale('log')
+        ax1.set_yscale("log")
 
     # empirical
-    ax1.scatter(x_empirical[:-1], mean[:-1], label='downsampling', color='brown', s=5)
-    ax1.scatter(x_empirical[-1], mean[-1], label='observed', color='white', edgecolors='brown', alpha=1, s=100)
+    ax1.scatter(x_empirical[:-1], mean[:-1], label="downsampling", color="brown", s=5)
+    ax1.scatter(x_empirical[-1], mean[-1], label="observed", color="white", edgecolors="brown", alpha=1, s=100)
     for i, m in enumerate(x_empirical[:-2]):
-        plt.vlines(m, err_low[i], err_high[i], color='brown', lw=1)
+        plt.vlines(m, err_low[i], err_high[i], color="brown", lw=1)
 
     # theoretical
 
-    ax1.plot(x_theoretical, y_unique_neutral, color='grey', lw=2, label='neutral theoretical', alpha=0.5)  # neutral
-    if sites == 'residue':
-        ax1.set_ylabel('proportion of\nmutated residues')
-        ax1.set_xlabel('depth per residue')
-    elif sites == 'genomic':
-        ax1.set_ylabel('proportion of\nmutated nucleotides')
-        ax1.set_xlabel('depth per nucleotide')
-    elif sites == 'aminoacid_change':
-        ax1.set_ylabel('proportion of\namino acid changes')
-        ax1.set_xlabel('depth per residue')
-    elif sites == 'nucleotide_change':
-        ax1.set_ylabel('proportion of\nnucleotide changes')
-        ax1.set_xlabel('depth per nucleotide')
+    ax1.plot(x_theoretical, y_unique_neutral, color="grey", lw=2, label="neutral theoretical", alpha=0.5)  # neutral
+    if sites == "residue":
+        ax1.set_ylabel("proportion of\nmutated residues")
+        ax1.set_xlabel("depth per residue")
+    elif sites == "genomic":
+        ax1.set_ylabel("proportion of\nmutated nucleotides")
+        ax1.set_xlabel("depth per nucleotide")
+    elif sites == "aminoacid_change":
+        ax1.set_ylabel("proportion of\namino acid changes")
+        ax1.set_xlabel("depth per residue")
+    elif sites == "nucleotide_change":
+        ax1.set_ylabel("proportion of\nnucleotide changes")
+        ax1.set_xlabel("depth per nucleotide")
 
-    ax1.spines['top'].set_visible(False)
-    ax1.spines['right'].set_visible(False)
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
 
-    ax1.set_ylim(0,1)
+    ax1.set_ylim(0, 1)
     ax1.set_xlim(x_theoretical[0], x_theoretical[-1])
 
     plt.title(f"{gene} ({impact})")
 
     if pdf is not None:
-        pdf.savefig(fig, bbox_inches='tight', dpi=300)
+        pdf.savefig(fig, bbox_inches="tight", dpi=300)
 
     plt.close(fig)
 
 
 # theoretical neutral vs empirical discovery curves
 # Create a PDF to save the plots
-def main_empirical(sample,
-                   mutations_lite, panel_df,
-                   original_panel,
-                   omega_syn_rates,
-                   subsampling_rates,
-                   sites='genomic', impact = "protein_affecting", genes_list = None,
-                   combined_pdf=None, slope_pdf=None,
-                   output_folder = './'
-                   ):
-
+def main_empirical(
+    sample,
+    mutations_lite,
+    panel_df,
+    original_panel,
+    omega_syn_rates,
+    subsampling_rates,
+    sites="genomic",
+    impact="protein_affecting",
+    genes_list=None,
+    combined_pdf=None,
+    slope_pdf=None,
+    output_folder="./",
+):
 
     if genes_list is None:
-        genes_list = sorted(panel_df['GENE'].unique())
+        genes_list = sorted(panel_df["GENE"].unique())
     LOG.debug("Processing %d genes for sites=%s, impact=%s", len(genes_list), sites, impact)
 
-    mutations_lite = mutations_lite.assign(
-        VAF=mutations_lite['ALT_DEPTH'] / mutations_lite['DEPTH'])
+    mutations_lite = mutations_lite.assign(VAF=mutations_lite["ALT_DEPTH"] / mutations_lite["DEPTH"])
     LOG.debug("Mutations for sites=%s: %d rows", sites, mutations_lite.shape[0])
 
     all_slope_records = []
@@ -401,25 +423,33 @@ def main_empirical(sample,
         try:
             LOG.info("Plotting for %s:", gene)
             # LOG.debug("Gene %s: reading synonymous mutation rates from %s", gene, )
-            
-            synonymous_mutation_rate = omega_syn_rates[omega_syn_rates['GENE'] == gene]
-            mutability_gene = original_panel[original_panel['GENE'] == gene]
-            LOG.debug("Gene %s: %d panel rows before merging mutation rates",
-                      gene, mutability_gene.shape[0])
 
-            mutability_gene = pd.merge(mutability_gene[['GENE','CONTEXT_MUT','MUT_ID','POS','RESIDUE','AACHANGE','DEPTH']],
-                                       synonymous_mutation_rate[['CONTEXT_MUT', sample]], on=['CONTEXT_MUT'], how='left')
-            mutability_gene.rename(columns={sample: 'MUTRATE'}, inplace=True)
+            synonymous_mutation_rate = omega_syn_rates[omega_syn_rates["GENE"] == gene]
+            mutability_gene = original_panel[original_panel["GENE"] == gene]
+            LOG.debug("Gene %s: %d panel rows before merging mutation rates", gene, mutability_gene.shape[0])
 
-            if sites == 'residue':
-                mutability_gene = mutability_gene.groupby(['GENE', 'RESIDUE']).agg({'MUTRATE': 'sum', 'DEPTH': 'mean'}).reset_index()
-            elif sites == 'genomic':
-                mutability_gene = mutability_gene.groupby(['GENE', 'POS']).agg({'MUTRATE': 'sum', 'DEPTH': 'mean'}).reset_index()
-            elif sites == 'aminoacid_change':
-                mutability_gene = mutability_gene.groupby(['GENE', 'AACHANGE']).agg({'MUTRATE': 'sum', 'DEPTH': 'mean'}).reset_index()
-            elif sites == 'nucleotide_change':
-                mutability_gene = mutability_gene[['GENE', 'MUT_ID', 'MUTRATE', 'DEPTH']]
+            mutability_gene = pd.merge(
+                mutability_gene[["GENE", "CONTEXT_MUT", "MUT_ID", "POS", "RESIDUE", "AACHANGE", "DEPTH"]],
+                synonymous_mutation_rate[["CONTEXT_MUT", sample]],
+                on=["CONTEXT_MUT"],
+                how="left",
+            )
+            mutability_gene.rename(columns={sample: "MUTRATE"}, inplace=True)
 
+            if sites == "residue":
+                mutability_gene = (
+                    mutability_gene.groupby(["GENE", "RESIDUE"]).agg({"MUTRATE": "sum", "DEPTH": "mean"}).reset_index()
+                )
+            elif sites == "genomic":
+                mutability_gene = (
+                    mutability_gene.groupby(["GENE", "POS"]).agg({"MUTRATE": "sum", "DEPTH": "mean"}).reset_index()
+                )
+            elif sites == "aminoacid_change":
+                mutability_gene = (
+                    mutability_gene.groupby(["GENE", "AACHANGE"]).agg({"MUTRATE": "sum", "DEPTH": "mean"}).reset_index()
+                )
+            elif sites == "nucleotide_change":
+                mutability_gene = mutability_gene[["GENE", "MUT_ID", "MUTRATE", "DEPTH"]]
 
             # remove positions with depth == 0
             zero_depth_mask = mutability_gene["DEPTH"] == 0
@@ -427,36 +457,51 @@ def main_empirical(sample,
                 LOG.info("\tRemoving %d positions with 0 depth", int(zero_depth_mask.sum()))
                 mutability_gene = mutability_gene[~zero_depth_mask]
 
-            mutability_gene['MUTABILITY'] = mutability_gene['MUTRATE'] / mutability_gene['DEPTH']
-            LOG.debug("Gene %s: %d sites after depth filtering, mean depth %.2f",
-                      gene, mutability_gene.shape[0], mutability_gene['DEPTH'].mean())
+            mutability_gene["MUTABILITY"] = mutability_gene["MUTRATE"] / mutability_gene["DEPTH"]
+            LOG.debug(
+                "Gene %s: %d sites after depth filtering, mean depth %.2f",
+                gene,
+                mutability_gene.shape[0],
+                mutability_gene["DEPTH"].mean(),
+            )
 
-            if sites == 'residue':
-                mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'RESIDUE', 'VAF']], on=['GENE', 'RESIDUE'], how='left')
-            elif sites == 'genomic':
-                mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'POS', 'VAF']], on=['GENE', 'POS'], how='left')
-            elif sites == 'aminoacid_change':
-                mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'AACHANGE', 'VAF']], on=['GENE', 'AACHANGE'], how='left')
-            elif sites == 'nucleotide_change':
-                mutability_gene = pd.merge(mutability_gene, mutations_lite[['GENE', 'MUT_ID', 'VAF']], on=['GENE', 'MUT_ID'], how='left')
+            if sites == "residue":
+                mutability_gene = pd.merge(
+                    mutability_gene, mutations_lite[["GENE", "RESIDUE", "VAF"]], on=["GENE", "RESIDUE"], how="left"
+                )
+            elif sites == "genomic":
+                mutability_gene = pd.merge(
+                    mutability_gene, mutations_lite[["GENE", "POS", "VAF"]], on=["GENE", "POS"], how="left"
+                )
+            elif sites == "aminoacid_change":
+                mutability_gene = pd.merge(
+                    mutability_gene, mutations_lite[["GENE", "AACHANGE", "VAF"]], on=["GENE", "AACHANGE"], how="left"
+                )
+            elif sites == "nucleotide_change":
+                mutability_gene = pd.merge(
+                    mutability_gene, mutations_lite[["GENE", "MUT_ID", "VAF"]], on=["GENE", "MUT_ID"], how="left"
+                )
             mutability_gene["VAF"] = mutability_gene["VAF"].fillna(0)
 
             # neutral rate
-            mutability_gene['RATE_NEUTRAL'] = mutability_gene['MUTABILITY']
+            mutability_gene["RATE_NEUTRAL"] = mutability_gene["MUTABILITY"]
 
             # compute saturation theoretical
             y_unique_neutral = []
             x_theoretical = np.logspace(3, 8, num=100)
-            LOG.debug("Gene %s: computing neutral theoretical curve over %d depth points",
-                      gene, len(x_theoretical))
+            LOG.debug("Gene %s: computing neutral theoretical curve over %d depth points", gene, len(x_theoretical))
 
             for depth in x_theoretical:
-                unique_neutral = np.sum(1 - np.exp(-mutability_gene['RATE_NEUTRAL'].to_numpy(dtype=float) * depth)) / mutability_gene.shape[0]
+                unique_neutral = (
+                    np.sum(1 - np.exp(-mutability_gene["RATE_NEUTRAL"].to_numpy(dtype=float) * depth))
+                    / mutability_gene.shape[0]
+                )
                 y_unique_neutral.append(unique_neutral)
 
             # compute empirical discovery index curve
-            x_empirical, mean, err_low, err_high = empirical_discovery_index_curve(gene, mutations_lite, panel_df,
-                                                                                   subsampling_rates, sites=sites)
+            x_empirical, mean, err_low, err_high = empirical_discovery_index_curve(
+                gene, mutations_lite, panel_df, subsampling_rates, sites=sites
+            )
 
             # rate of change per interval: empirical vs theoretical
             # (theoretical curve interpolated at the empirical depths so both
@@ -468,15 +513,20 @@ def main_empirical(sample,
 
             slope_records = [
                 {
-                    'GENE': gene, 'SITES': sites, 'IMPACT': impact,
-                    'DEPTH_LOW': x_empirical[i], 'DEPTH_HIGH': x_empirical[i + 1],
-                    'DEPTH_MID': midpoints[i],
-                    'PROPORTION_COVERED': mid_proportions[i],
-                    'SLOPE_EMPIRICAL': slopes_empirical[i],
-                    'SLOPE_THEORETICAL': slopes_theoretical[i],
-                    'SLOPE_RATIO': (slopes_empirical[i] / slopes_theoretical[i]
-                                    if np.isfinite(slopes_theoretical[i]) and slopes_theoretical[i] != 0
-                                    else np.nan),
+                    "GENE": gene,
+                    "SITES": sites,
+                    "IMPACT": impact,
+                    "DEPTH_LOW": x_empirical[i],
+                    "DEPTH_HIGH": x_empirical[i + 1],
+                    "DEPTH_MID": midpoints[i],
+                    "PROPORTION_COVERED": mid_proportions[i],
+                    "SLOPE_EMPIRICAL": slopes_empirical[i],
+                    "SLOPE_THEORETICAL": slopes_theoretical[i],
+                    "SLOPE_RATIO": (
+                        slopes_empirical[i] / slopes_theoretical[i]
+                        if np.isfinite(slopes_theoretical[i]) and slopes_theoretical[i] != 0
+                        else np.nan
+                    ),
                 }
                 for i in range(len(x_empirical) - 1)
             ]
@@ -485,37 +535,68 @@ def main_empirical(sample,
             # persist the raw curve points so the combined (theoretical vs
             # empirical) plot can be rebuilt without recomputing anything
             for i in range(len(x_empirical)):
-                all_curve_records.append({
-                    'GENE': gene, 'SITES': sites, 'IMPACT': impact,
-                    'CURVE': 'empirical',
-                    'DEPTH': x_empirical[i],
-                    'PROPORTION': mean[i],
-                    'PROPORTION_LOW': err_low[i],
-                    'PROPORTION_HIGH': err_high[i],
-                    'IS_OBSERVED': (i == len(x_empirical) - 1),
-                })
+                all_curve_records.append(
+                    {
+                        "GENE": gene,
+                        "SITES": sites,
+                        "IMPACT": impact,
+                        "CURVE": "empirical",
+                        "DEPTH": x_empirical[i],
+                        "PROPORTION": mean[i],
+                        "PROPORTION_LOW": err_low[i],
+                        "PROPORTION_HIGH": err_high[i],
+                        "IS_OBSERVED": (i == len(x_empirical) - 1),
+                    }
+                )
             for depth, prop in zip(x_theoretical, y_unique_neutral):
-                all_curve_records.append({
-                    'GENE': gene, 'SITES': sites, 'IMPACT': impact,
-                    'CURVE': 'theoretical',
-                    'DEPTH': depth,
-                    'PROPORTION': prop,
-                    'PROPORTION_LOW': np.nan,
-                    'PROPORTION_HIGH': np.nan,
-                    'IS_OBSERVED': False,
-                })
-            
+                all_curve_records.append(
+                    {
+                        "GENE": gene,
+                        "SITES": sites,
+                        "IMPACT": impact,
+                        "CURVE": "theoretical",
+                        "DEPTH": depth,
+                        "PROPORTION": prop,
+                        "PROPORTION_LOW": np.nan,
+                        "PROPORTION_HIGH": np.nan,
+                        "IS_OBSERVED": False,
+                    }
+                )
+
             # plot empirical and theoretical curves together
-            plot_theoretical_empirical(gene, impact, sites, x_empirical, mean, err_low, err_high,
-                                        x_theoretical, y_unique_neutral, pdf=combined_pdf)
+            plot_theoretical_empirical(
+                gene,
+                impact,
+                sites,
+                x_empirical,
+                mean,
+                err_low,
+                err_high,
+                x_theoretical,
+                y_unique_neutral,
+                pdf=combined_pdf,
+            )
 
             # slope comparison plot
-            plot_slope_comparison(gene, x_empirical, mean, y_theoretical_at_empirical,
-                                  slopes_empirical, slopes_theoretical,
-                                  sites=sites, impact=impact, pdf=slope_pdf)
+            plot_slope_comparison(
+                gene,
+                x_empirical,
+                mean,
+                y_theoretical_at_empirical,
+                slopes_empirical,
+                slopes_theoretical,
+                sites=sites,
+                impact=impact,
+                pdf=slope_pdf,
+            )
 
-            LOG.debug("Gene %s: %d curve points and %d slope records collected in %.2fs",
-                      gene, len(x_empirical), len(slope_records), time.perf_counter() - gene_start)
+            LOG.debug(
+                "Gene %s: %d curve points and %d slope records collected in %.2fs",
+                gene,
+                len(x_empirical),
+                len(slope_records),
+                time.perf_counter() - gene_start,
+            )
 
         except Exception as e:
             n_failed += 1
@@ -541,29 +622,32 @@ def main_empirical(sample,
 
     return None
 
-def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regions, groupby_keys,
-                           output_folder = '.'):
+
+def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regions, groupby_keys, output_folder="."):
     """Compute mutation rates for a given set of mutations."""
 
-    mutations_lite = mutations.groupby(
-        groupby_keys
-        ).agg({'ALT_DEPTH': 'sum', 'DEPTH': 'mean'}).reset_index()    
+    mutations_lite = mutations.groupby(groupby_keys).agg({"ALT_DEPTH": "sum", "DEPTH": "mean"}).reset_index()
 
     depth = mutations_lite["DEPTH"].to_numpy()
     alt_depth = mutations_lite["ALT_DEPTH"].to_numpy()
 
     LOG.info("Computing mutation rates for %s", name)
-    LOG.debug("%s/%s: %d sites grouped by %s (mean depth %.2f, %d sites with depth 0)",
-              name, regions, mutations_lite.shape[0], groupby_keys,
-              float(np.mean(depth)) if depth.size else float('nan'),
-              int(np.sum(depth == 0)))
+    LOG.debug(
+        "%s/%s: %d sites grouped by %s (mean depth %.2f, %d sites with depth 0)",
+        name,
+        regions,
+        mutations_lite.shape[0],
+        groupby_keys,
+        float(np.mean(depth)) if depth.size else float("nan"),
+        int(np.sum(depth == 0)),
+    )
 
     for i, p in enumerate(subsampling_rates_list):
         n = np.floor(p * depth).astype(int)
         mutations_lite[f"UNIQUE_RATE_{i}"] = prob_min_uniform_sample_below_cut_vec(depth, n, alt_depth)
         # LOG.debug("%s/%s: subsampling rate %.4f -> %d sites with a non-zero unique rate",
         #           name, regions, p, int(np.sum(mutations_lite[f"UNIQUE_RATE_{i}"] > 0)))
-    
+
     out_file = f"{name}_mutations_{regions}_rates.{impact}.tsv"
 
     LOG.info("Saving mutation rates to %s", out_file)
@@ -572,37 +656,78 @@ def compute_mutation_rates(mutations, name, impact, subsampling_rates_list, regi
     return mutations_lite
 
 
-
-
 @click.command()
-@click.option("--somatic-mutations-file", required=True, type=click.Path(exists=True),help="Path to the somatic mutations file")
-@click.option("--vep-file", required=True, type=click.Path(exists=True),help="Path to the VEP annotation file")
-@click.option("--consensus-panel-file", required=True, type=click.Path(exists=True),help="Path to the exons consensus panel file")
-@click.option("--depths-file", required=True, type=click.Path(exists=True),help="Path to the depths file")
-@click.option("--omega-mutability-file", required=True, type=click.Path(exists=True),help="Path to the omega mutability file")
-@click.option("--resolution", type=click.Choice(['genomic', 'residue', 'aminoacid_change', 'genomic,residue',
-                                                 'genomic,residue,aminoacid_change',
-                                                 'genomic,residue,aminoacid_change,nucleotide_change'
-                                                 ]), show_default=True,
-                                                 default='genomic,residue,aminoacid_change,nucleotide_change', help="either genomic or residue based sites")
-@click.option("--group-name", type=str, default="all_samples", show_default=True, help="Name of the group/sample to be used in the code")
-@click.option("--log-level", type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False),
-              default="INFO", show_default=True, help="Logging verbosity (DEBUG prints detailed progress information).")
-def cli(somatic_mutations_file, vep_file, consensus_panel_file,
-        omega_mutability_file,
-        depths_file, resolution, group_name, log_level,
-        ):
+@click.option(
+    "--somatic-mutations-file", required=True, type=click.Path(exists=True), help="Path to the somatic mutations file"
+)
+@click.option("--vep-file", required=True, type=click.Path(exists=True), help="Path to the VEP annotation file")
+@click.option(
+    "--consensus-panel-file", required=True, type=click.Path(exists=True), help="Path to the exons consensus panel file"
+)
+@click.option("--depths-file", required=True, type=click.Path(exists=True), help="Path to the depths file")
+@click.option(
+    "--omega-mutability-file", required=True, type=click.Path(exists=True), help="Path to the omega mutability file"
+)
+@click.option(
+    "--resolution",
+    type=click.Choice(
+        [
+            "genomic",
+            "residue",
+            "aminoacid_change",
+            "genomic,residue",
+            "genomic,residue,aminoacid_change",
+            "genomic,residue,aminoacid_change,nucleotide_change",
+        ]
+    ),
+    show_default=True,
+    default="genomic,residue,aminoacid_change,nucleotide_change",
+    help="either genomic or residue based sites",
+)
+@click.option(
+    "--group-name",
+    type=str,
+    default="all_samples",
+    show_default=True,
+    help="Name of the group/sample to be used in the code",
+)
+@click.option(
+    "--log-level",
+    type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False),
+    default="INFO",
+    show_default=True,
+    help="Logging verbosity (DEBUG prints detailed progress information).",
+)
+def cli(
+    somatic_mutations_file,
+    vep_file,
+    consensus_panel_file,
+    omega_mutability_file,
+    depths_file,
+    resolution,
+    group_name,
+    log_level,
+):
     logging.getLogger().setLevel(log_level.upper())
     LOG.debug("Log level set to %s", log_level.upper())
 
     subsampling_rates = np.logspace(-2, np.log10(0.9), num=20)
 
     LOG.info("Analyzing %s", group_name)
-    LOG.debug("Input files: mutations=%s, vep=%s, panel=%s, depths=%s, omega_mutability=%s",
-              somatic_mutations_file, vep_file, consensus_panel_file, depths_file,
-              omega_mutability_file)
-    LOG.debug("Resolution=%s, group_name=%s, subsampling rates=%s",
-              resolution, group_name, np.array2string(subsampling_rates, precision=4))
+    LOG.debug(
+        "Input files: mutations=%s, vep=%s, panel=%s, depths=%s, omega_mutability=%s",
+        somatic_mutations_file,
+        vep_file,
+        consensus_panel_file,
+        depths_file,
+        omega_mutability_file,
+    )
+    LOG.debug(
+        "Resolution=%s, group_name=%s, subsampling rates=%s",
+        resolution,
+        group_name,
+        np.array2string(subsampling_rates, precision=4),
+    )
 
     mutations = load_mutations(somatic_mutations_file)
     LOG.info("Mutations loaded")
@@ -615,7 +740,7 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
 
     omega_gene_mutabilities = load_mutabilities(omega_mutability_file)
 
-    curves_folder = f'{group_name}.curves'
+    curves_folder = f"{group_name}.curves"
     os.makedirs(curves_folder, exist_ok=True)
     LOG.debug("Curves will be written to %s", curves_folder)
 
@@ -626,58 +751,107 @@ def cli(somatic_mutations_file, vep_file, consensus_panel_file,
         df_panel = df_panel_orig[df_panel_orig["IMPACT"].isin(CONSEQUENCES_CATEGORIES[impact])]
 
         LOG.info("Panel filtered with %d sites for %s mutations", df_panel.shape[0], impact)
-        mutations_lite = pd.merge(mutations, 
-                            df_panel[['CHROM', 'POS', 'REF', 'ALT', 'MUT_ID', 'DEPTH', 'GENE', 'AACHANGE', 'RESIDUE']],
-                            on=['CHROM', 'POS', 'REF', 'ALT'], 
-                            how='inner')
+        mutations_lite = pd.merge(
+            mutations,
+            df_panel[["CHROM", "POS", "REF", "ALT", "MUT_ID", "DEPTH", "GENE", "AACHANGE", "RESIDUE"]],
+            on=["CHROM", "POS", "REF", "ALT"],
+            how="inner",
+        )
         LOG.debug("Impact '%s': %d mutations matched to panel sites", impact, mutations_lite.shape[0])
 
-        if 'residue' in resolution:
-            mutations_residue = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='residue', groupby_keys=['GENE', 'RESIDUE'], output_folder=curves_folder)
-        if 'genomic' in resolution:
-            mutations_genomic = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='genomic', groupby_keys=['GENE', 'POS'], output_folder=curves_folder )
-        if 'aminoacid_change' in resolution:
-            mutations_aminoacid_change = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='aminoacid_change', groupby_keys=['GENE', 'AACHANGE'], output_folder=curves_folder)
-        if 'nucleotide_change' in resolution:
-            mutations_nucleotide_change = compute_mutation_rates(mutations_lite, group_name, impact, subsampling_rates, regions='nucleotide_change', groupby_keys=['GENE', 'MUT_ID'], output_folder=curves_folder)
+        if "residue" in resolution:
+            mutations_residue = compute_mutation_rates(
+                mutations_lite,
+                group_name,
+                impact,
+                subsampling_rates,
+                regions="residue",
+                groupby_keys=["GENE", "RESIDUE"],
+                output_folder=curves_folder,
+            )
+        if "genomic" in resolution:
+            mutations_genomic = compute_mutation_rates(
+                mutations_lite,
+                group_name,
+                impact,
+                subsampling_rates,
+                regions="genomic",
+                groupby_keys=["GENE", "POS"],
+                output_folder=curves_folder,
+            )
+        if "aminoacid_change" in resolution:
+            mutations_aminoacid_change = compute_mutation_rates(
+                mutations_lite,
+                group_name,
+                impact,
+                subsampling_rates,
+                regions="aminoacid_change",
+                groupby_keys=["GENE", "AACHANGE"],
+                output_folder=curves_folder,
+            )
+        if "nucleotide_change" in resolution:
+            mutations_nucleotide_change = compute_mutation_rates(
+                mutations_lite,
+                group_name,
+                impact,
+                subsampling_rates,
+                regions="nucleotide_change",
+                groupby_keys=["GENE", "MUT_ID"],
+                output_folder=curves_folder,
+            )
         LOG.info("Mutation rates computed")
 
         # load mutations
         mutations_dict = {
-            'residue': mutations_residue if 'residue' in resolution else None,
-            'genomic': mutations_genomic if 'genomic' in resolution else None,
-            'aminoacid_change': mutations_aminoacid_change if 'aminoacid_change' in resolution else None,
-            'nucleotide_change': mutations_nucleotide_change if 'nucleotide_change' in resolution else None,
+            "residue": mutations_residue if "residue" in resolution else None,
+            "genomic": mutations_genomic if "genomic" in resolution else None,
+            "aminoacid_change": mutations_aminoacid_change if "aminoacid_change" in resolution else None,
+            "nucleotide_change": mutations_nucleotide_change if "nucleotide_change" in resolution else None,
         }
 
         # load panel
         df_panel_dict = {
-            'residue': df_panel.groupby(['RESIDUE', 'GENE']).agg({'DEPTH': 'mean'}).reset_index() if 'residue' in resolution else None,
-            'genomic': df_panel.groupby(['POS', 'GENE']).agg({'DEPTH': 'mean'}).reset_index() if 'genomic' in resolution else None,
-            'aminoacid_change': df_panel.groupby(['AACHANGE', 'GENE']).agg({'DEPTH': 'mean'}).reset_index() if 'aminoacid_change' in resolution else None,
-            'nucleotide_change': df_panel.groupby(['MUT_ID', 'GENE']).agg({'DEPTH': 'mean'}).reset_index() if 'nucleotide_change' in resolution else None,
+            "residue": df_panel.groupby(["RESIDUE", "GENE"]).agg({"DEPTH": "mean"}).reset_index()
+            if "residue" in resolution
+            else None,
+            "genomic": df_panel.groupby(["POS", "GENE"]).agg({"DEPTH": "mean"}).reset_index()
+            if "genomic" in resolution
+            else None,
+            "aminoacid_change": df_panel.groupby(["AACHANGE", "GENE"]).agg({"DEPTH": "mean"}).reset_index()
+            if "aminoacid_change" in resolution
+            else None,
+            "nucleotide_change": df_panel.groupby(["MUT_ID", "GENE"]).agg({"DEPTH": "mean"}).reset_index()
+            if "nucleotide_change" in resolution
+            else None,
         }
-        LOG.debug("Impact '%s': panel grouped per resolution -> %s", impact,
-                  {k: (v.shape[0] if v is not None else None) for k, v in df_panel_dict.items()})
-
+        LOG.debug(
+            "Impact '%s': panel grouped per resolution -> %s",
+            impact,
+            {k: (v.shape[0] if v is not None else None) for k, v in df_panel_dict.items()},
+        )
 
         for specific_resolution in resolution.split(","):
             LOG.info("Plotting empirical discovery for %s sites", specific_resolution)
             LOG.debug("Writing PDFs to %s/%s_%s_*.pdf", curves_folder, specific_resolution, impact)
-            with PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_theoretical_empirical.pdf') as combined_pdf, \
-                 PdfPages(f'{curves_folder}/{specific_resolution}_{impact}_slopes.pdf') as slope_pdf:
-                main_empirical(group_name, mutations_dict[specific_resolution], df_panel_dict[specific_resolution],
-                                df_panel,
-                                omega_gene_mutabilities,
-                                subsampling_rates,
-                                sites=specific_resolution,
-                                impact = impact,
-                                combined_pdf=combined_pdf,
-                                slope_pdf=slope_pdf,
-                                output_folder = curves_folder
-                                )
+            with (
+                PdfPages(f"{curves_folder}/{specific_resolution}_{impact}_theoretical_empirical.pdf") as combined_pdf,
+                PdfPages(f"{curves_folder}/{specific_resolution}_{impact}_slopes.pdf") as slope_pdf,
+            ):
+                main_empirical(
+                    group_name,
+                    mutations_dict[specific_resolution],
+                    df_panel_dict[specific_resolution],
+                    df_panel,
+                    omega_gene_mutabilities,
+                    subsampling_rates,
+                    sites=specific_resolution,
+                    impact=impact,
+                    combined_pdf=combined_pdf,
+                    slope_pdf=slope_pdf,
+                    output_folder=curves_folder,
+                )
     # no per-gene files are written anymore; PDFs are closed by their context managers
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cli()

@@ -20,11 +20,11 @@ metrics:
     file: all_mutdensities.tsv
     metric_name: mutdensity
     muttype:
-    - snv
-    - snv_indel
+      - snv
+      - snv_indel
     region:
-    - protein_affecting
-    - non_protein_affecting
+      - protein_affecting
+      - non_protein_affecting
     samples_total_by: included
 plot:
   predictors_colors: null
