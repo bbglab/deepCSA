@@ -109,7 +109,7 @@ def read_depth(path: str, id_col: str, value_col: str) -> pd.Series:
     df = pd.read_csv(path, sep="\t", dtype={id_col: str}, keep_default_na=False, na_values=[""])
     return pd.Series(df[value_col].astype(float).values, index=df[id_col].astype(str))
 
-
+# TODO: something like this function is in multiple places in deepCSA, we could unify them and put it in utils or something
 def read_samples(groups_json: str) -> list[str]:
     """
     Read the list of samples of the run from the groups JSON file.
@@ -163,7 +163,6 @@ def read_mutdensities(path: str) -> pd.DataFrame:
     return pd.read_csv(
         path, sep="\t", dtype={"SAMPLE_ID": str, "GENE": str}, keep_default_na=False, na_values=[""]
     )
-
 
 
 def read_filtering_counts(path: str) -> pd.DataFrame:
@@ -230,15 +229,6 @@ def density_panel(
         Samples of the run, used in `"per_sample"` mode.
     genes : list of str, optional
         If given, keep only these genes (used in `"per_gene"` mode to restrict to the panel genes).
-
-    Returns
-    -------
-    values : pandas.Series
-        Non-zero densities (per Mb) indexed by sample or gene.
-    flags : pandas.Series
-        Boolean outlier flags (`|zscore| > ZSCORE_THRESHOLD`) on the same index as `values`.
-    zero_ids : list of str
-        Samples or genes with density 0, left out of the rule (log10 of 0 is undefined) and of the plot.
     """
     id_col = "SAMPLE_ID" if mode == "per_sample" else "GENE"
     mutden = mutden.copy()
@@ -269,11 +259,6 @@ def scatter_points(mutden: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
         Mutation density table (`all_mutdensities.tsv`).
     samples : list of str
         Samples of the run.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Columns `x` (sequenced Mb, `DEPTH / 1e6`) and `y` (`MUTDENSITY_MB`), indexed by sample.
     """
     df = mutden.copy()
     df["SAMPLE_ID"] = df["SAMPLE_ID"].astype(str)
@@ -317,11 +302,6 @@ def hotspot_mutations_per_sample(hotspots: pd.DataFrame, samples: list[str]) -> 
         Table from `read_hotspots_removed`, one row per removed (sample, mutation).
     samples : list of str
         Samples of the run; samples without a removed hotspot mutation get 0, samples not in the list are left out.
-
-    Returns
-    -------
-    pandas.Series
-        Removed hotspot mutations, indexed by `samples`.
     """
     return hotspots["SAMPLE_ID"].value_counts().reindex(samples, fill_value=0).astype(int)
 
