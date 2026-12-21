@@ -29,7 +29,9 @@ import pandas as pd
 import seaborn as sns
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from read_utils import custom_na_values
 from utils import contexts_formatted
 from utils_filter import load_filter_criteria
@@ -50,7 +52,7 @@ HOTSPOT_COLUMN = "HOTSPOT_NAME"  # only present with --hotspots_annotation
 REQUIRED_COLUMNS = KEY + [
     NOT_COVERED_COLUMN,
     "canonical_SYMBOL",
-    "canonical_Consequence_broader",
+    "canonical_Consequence_single",
     "CONTEXT_MUT",
     "VAF",
     "VAF_AM",
@@ -63,7 +65,6 @@ DETAIL_COLUMNS = [
     "ALT",
     "CONTEXT_MUT",
     "canonical_SYMBOL",
-    "canonical_Consequence_broader",
     "canonical_Consequence_single",
     "canonical_Protein_position",
     "canonical_Amino_acids",
@@ -85,7 +86,6 @@ CATEGORY_COLUMNS = [
     "ALT",
     "CONTEXT_MUT",
     "canonical_SYMBOL",
-    "canonical_Consequence_broader",
     "canonical_Consequence_single",
     "canonical_Protein_position",
     "canonical_Amino_acids",
@@ -109,7 +109,7 @@ HOTSPOT_TABLE_COLUMNS = KEY + [
     "ALT_DEPTH",
 ]
 
-# mutant reads (ALT_DEPTH) of a kept call: (column, legend label, lowest, highest)
+# ALT_DEPTH of a kept call: (column, legend label, lowest, highest)
 READ_CLASSES = [
     ("KEPT_1", "1", 1, 1),
     ("KEPT_2", "2", 2, 2),
@@ -353,6 +353,7 @@ def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     """
     Count, for the mutations kept in at least `MIN_RECURRENT_SAMPLES` samples, the samples where each is kept and
     removed, and the kept samples per class of mutant reads; most kept first, then most removed, then by `MUT_ID`.
+    Each mutation also gets its gene and consequence (`canonical_SYMBOL`, `canonical_Consequence_single`).
 
     Only mutations inside the consensus panel are counted: a position outside it is outside it in every sample.
     Each (SAMPLE_ID, MUT_ID) is one call, so counting mutations counts samples.
@@ -362,7 +363,7 @@ def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     mutations : pandas.DataFrame
         Table from `build_mutation_table`, with an `ALT_DEPTH` column.
     """
-    mutations = mutations.loc[mutations["STATUS"] != NOT_COVERED, ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL"]]
+    mutations = mutations.loc[mutations["STATUS"] != NOT_COVERED, ["MUT_ID", "STATUS", "ALT_DEPTH", "canonical_SYMBOL", "canonical_Consequence_single"]]
     kept = mutations["STATUS"] == "pass"
     alt_depth = pd.to_numeric(mutations["ALT_DEPTH"]).where(kept)  # removed mutations do not count in the read classes
     missing = int((kept & alt_depth.isna()).sum())
@@ -372,6 +373,7 @@ def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
     table = pd.DataFrame(
         {
             "MUT_ID": mutations["MUT_ID"],
+            "CONSEQUENCE": mutations["canonical_Consequence_single"].astype(object),
             "GENE": mutations["canonical_SYMBOL"].astype(object),
             "SAMPLES_KEPT": kept,
             "SAMPLES_REMOVED": ~kept,
@@ -381,9 +383,12 @@ def recurrent_kept_mutations(mutations: pd.DataFrame) -> pd.DataFrame:
         table[column] = alt_depth.between(lowest, highest)
 
     counted = ["SAMPLES_KEPT", "SAMPLES_REMOVED"] + [column for column, _, _, _ in READ_CLASSES]
-    summary = table.groupby("MUT_ID", sort=False).agg(GENE=("GENE", "first"), **{c: (c, "sum") for c in counted})
+    summary = table.groupby("MUT_ID", sort=False).agg(
+        GENE=("GENE", "first"), CONSEQUENCE=("CONSEQUENCE", "first"), **{c: (c, "sum") for c in counted}
+    )
     recurrent = summary[summary["SAMPLES_KEPT"] >= MIN_RECURRENT_SAMPLES].reset_index()
     recurrent["GENE"] = recurrent["GENE"].fillna("-")
+    recurrent["CONSEQUENCE"] = recurrent["CONSEQUENCE"].fillna("-")
     recurrent[counted] = recurrent[counted].astype(int)
     return recurrent.sort_values(
         ["SAMPLES_KEPT", "SAMPLES_REMOVED", "MUT_ID"], ascending=[False, False, True], kind="stable"
@@ -488,7 +493,7 @@ def plot_outside_panel(pdf: PdfPages, mutations: pd.DataFrame) -> None:
         Table from `build_mutation_table`.
     """
     panel = np.where(mutations["STATUS"] == "not_covered", "Outside the panel", "Inside the panel")
-    consequences = mutations["canonical_Consequence_broader"].astype(object).fillna("unknown")
+    consequences = mutations["canonical_Consequence_single"].astype(object).fillna("unknown")
     proportions = pd.crosstab(panel, consequences, normalize="index")
     totals = pd.Series(panel).value_counts()
 
@@ -544,11 +549,25 @@ def plot_removed_hotspots(pdf: PdfPages, mutations: pd.DataFrame, removed_hotspo
     _append(pdf, fig)
 
 
+def _text_color(color) -> str:
+    """
+    Pick black or white text, whichever reads better on a background of `color` (by its luminance).
+
+    Parameters
+    ----------
+    color : matplotlib colour
+        Background colour.
+    """
+    red, green, blue = to_rgb(color)
+    return "black" if 0.299 * red + 0.587 * green + 0.114 * blue > 0.5 else "white"
+
+
 def plot_recurrent_kept(pdf: PdfPages, recurrent: pd.DataFrame) -> None:
     """
     Plot the most recurrent kept mutations: one bar per mutation (the first `TOP_RECURRENT`, first at the top),
     the samples where it is kept split by its mutant reads in the sample, and the samples where it is removed
-    on the right.
+    on the right. The hue of a bar gives the consequence of the mutation, its shades the mutant reads (darker =
+    more reads).
 
     Parameters
     ----------
@@ -563,24 +582,36 @@ def plot_recurrent_kept(pdf: PdfPages, recurrent: pd.DataFrame) -> None:
     shown = recurrent.head(TOP_RECURRENT)
     positions = np.arange(len(shown))
     fontsize = plots_general_config["annots_fontsize"]
-    # light to dark with the reads; the lightest step of the ramp is skipped, it is barely visible on white
-    colors = sns.color_palette("Blues", len(READ_CLASSES) + 2)[1:-1]
+
+    # one hue per consequence shown: tab10 colours are all distinct, tab20 pairs similar shades, so it is only
+    # used when 10 are not enough
+    consequences = sorted(shown["CONSEQUENCE"].unique())
+    hues = dict(zip(consequences, sns.color_palette("tab10" if len(consequences) <= 10 else "tab20",
+                                                    len(consequences))))
+
+    def shades(color) -> list:
+        # light to dark with the reads, towards white only so the hue stays recognisable; the two lightest steps
+        # of the ramp are skipped, they are barely visible on white
+        return sns.light_palette(color, len(READ_CLASSES) + 2)[2:]
+
+    ramps = {consequence: shades(hue) for consequence, hue in hues.items()}
 
     fig, ax = plt.subplots(figsize=(7, 0.22 * len(shown) + 1.2))
     left = np.zeros(len(shown))
     segments = []
-    for (column, label, _, _), color in zip(READ_CLASSES, colors):
+    for step, (column, _, _, _) in enumerate(READ_CLASSES):
         values = shown[column].to_numpy()
-        segments.append((ax.barh(positions, values, left=left, height=0.75, color=color, label=label), values))
+        colors = [ramps[consequence][step] for consequence in shown["CONSEQUENCE"]]
+        segments.append((ax.barh(positions, values, left=left, height=0.75, color=colors), values, colors))
         left += values
     # a count is written only where its digits fit in the segment; widths in points, once all bars set the x range
     xmin, xmax = ax.get_xlim()
     points_per_sample = ax.get_window_extent().width * 72 / fig.dpi / (xmax - xmin)
-    for i, (bars, values) in enumerate(segments):
+    for bars, values, colors in segments:
         counts = [f"{value:d}" if value * points_per_sample >= 0.6 * fontsize * len(f"{value:d}") + 1 else ""
                   for value in values]
-        ax.bar_label(bars, labels=counts, label_type="center", color="black" if i < 2 else "white",
-                     fontsize=fontsize)
+        for text, color in zip(ax.bar_label(bars, labels=counts, label_type="center", fontsize=fontsize), colors):
+            text.set_color(_text_color(color))
 
     # x in axes units, y in data units: a column of text to the right of the bars
     side = ax.get_yaxis_transform()
@@ -595,8 +626,16 @@ def plot_recurrent_kept(pdf: PdfPages, recurrent: pd.DataFrame) -> None:
     ax.set_title(f"Most recurrent kept mutations (top {min(TOP_RECURRENT, n)} of {n} kept in "
                  f"≥ {MIN_RECURRENT_SAMPLES} samples).", fontsize=plots_general_config["title_fontsize"])
     ax.tick_params(labelsize=plots_general_config["xyticks_fontsize"])
-    ax.legend(title="ALT_DEPTH in the sample", loc="lower right", fontsize=plots_general_config["legend_fontsize"],
-              title_fontsize=plots_general_config["legend_fontsize"])
+
+    # the shades of the reads are shown in grey, as they apply to every hue
+    legend_style = {"fontsize": plots_general_config["legend_fontsize"],
+                    "title_fontsize": plots_general_config["legend_fontsize"]}
+    reads = [Line2D([], [], marker="s", linestyle="", color=color, label=label)
+             for (_, label, _, _), color in zip(READ_CLASSES, shades("dimgray"))]
+    ax.add_artist(ax.legend(handles=reads, title="ALT_DEPTH in the sample", loc="lower right", **legend_style))
+    kinds = [Line2D([], [], marker="s", linestyle="", color=hues[consequence], label=consequence)
+             for consequence in consequences]
+    ax.legend(handles=kinds, title="Consequence", loc="upper left", bbox_to_anchor=(1.12, 1), **legend_style)
     _append(pdf, fig)
 
 
