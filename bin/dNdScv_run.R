@@ -194,21 +194,21 @@ if (!is.null(dnds_genes) && nrow(dnds_genes) > 0) {
 
 
 # Write estimated mutation tables
-if (nrow(dndsout$syncv) > 0) {
+if (!is.null(dndsout$syncv) && nrow(dndsout$syncv) > 0) {
   write.table(dndsout$syncv,
               file = paste(opt$outputprefix, '.dNdScv.muts.syncv.tsv', sep = ''),
               sep = "\t",
               row.names = FALSE,
               quote = FALSE)
 }
-if (nrow(dndsout$geneindels) > 0) {
+if (!is.null(dndsout$geneindels) && nrow(dndsout$geneindels) > 0) {
   write.table(dndsout$geneindels,
               file = paste(opt$outputprefix, '.dNdScv.muts.geneindels.tsv', sep = ''),
               sep = "\t",
               row.names = FALSE,
               quote = FALSE)
 }
-if (nrow(dndsout$genemuts) > 0) {
+if (!is.null(dndsout$genemuts) && nrow(dndsout$genemuts) > 0) {
   write.table(dndsout$genemuts,
               file = paste(opt$outputprefix, '.dNdScv.muts.genemuts.tsv', sep = ''),
               sep = "\t",
