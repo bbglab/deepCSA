@@ -154,7 +154,7 @@ def plt_violin_omega_qc(mutdensity_zscore_df, mode="per_gene", zero_cases_flag=N
     return fig
 
 
-def plot_comparison_npa_syn(mutdensities_orig, min_points=3, filename=None):
+def plot_comparison_npa_syn(mutdensities_orig, main_title=None, min_points=3, filename=None):
 
     mutdensities_merged = (
         mutdensities_orig[mutdensities_orig["REGIONS"] == "non_protein_affecting"]
@@ -179,7 +179,7 @@ def plot_comparison_npa_syn(mutdensities_orig, min_points=3, filename=None):
         mutdensities_merged.to_csv(filename, sep=",", index=False)
 
     # Setup subplots
-    fig, axes = plt.subplots(1, 2, figsize=(8, 5), sharey=False)
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4), sharey=False)
 
     sns.scatterplot(
         data=mutdensities_merged,
@@ -191,12 +191,19 @@ def plot_comparison_npa_syn(mutdensities_orig, min_points=3, filename=None):
     )
     axes[0].set_xlabel("Synonymous\nmutation density")
     axes[0].set_ylabel("Non-protein affecting\nmutation density")
+    axes[0].set_title("Color : Sample")
 
     sns.scatterplot(
         data=mutdensities_merged, x="MUTDENSITY_MB_syn", y="MUTDENSITY_MB_npa", hue="GENE", legend=False, ax=axes[1]
     )
     axes[1].set_xlabel("Synonymous\nmutation density")
     axes[1].set_ylabel("Non-protein affecting\nmutation density")
+    axes[1].set_title("Color : Gene")
+
+    if main_title is not None:
+        fig.suptitle(main_title)
+
+    plt.tight_layout()
 
     return fig
 
@@ -305,19 +312,23 @@ def main(input_file, output_dir, panel, group_definition, group_name):
     # Scatter plots synonymous vs non-protein-affecting
     with PdfPages(f"{output_dir}/neutral_mutation_densities_comparison.pdf") as pdf:
         filt_mutden = filter_mutdensities(mutden_df_panel, regions, group_name, "per_gene_n_sample", sample_names)
-        fig = plot_comparison_npa_syn(filt_mutden, filename=f"{output_dir}/neutral_mutation_densities_comparison.csv")
+        fig = plot_comparison_npa_syn(
+            filt_mutden,
+            main_title="per-gene-sample values",
+            filename=f"{output_dir}/neutral_mutation_densities_comparison.csv",
+        )
         if fig is not None:
             pdf.savefig(fig)
         plt.close(fig)
 
         filt_mutden = filter_mutdensities(mutden_df_panel, regions, group_name, "per_gene", sample_names)
-        fig = plot_comparison_npa_syn(filt_mutden)
+        fig = plot_comparison_npa_syn(filt_mutden, main_title="per-gene values")
         if fig is not None:
             pdf.savefig(fig)
         plt.close(fig)
 
         filt_mutden = filter_mutdensities(mutden_df_panel, regions, group_name, "per_sample", sample_names)
-        fig = plot_comparison_npa_syn(filt_mutden)
+        fig = plot_comparison_npa_syn(filt_mutden, main_title="per-sample values")
         if fig is not None:
             pdf.savefig(fig)
         plt.close(fig)

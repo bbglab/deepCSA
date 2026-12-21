@@ -73,8 +73,11 @@ params {
     features_table_separator    = 'comma'
     features_unique_identifier  = null
     features_groups_list        = null
+    signatures_features         = null
 }
 ```
+
+`signatures_features` is a plain comma-separated list of column names from the features table (for example `'BLADDER_LOCATION,SEX,SMOKING_STATUS'`). It is **not** a list-of-lists like `features_groups_list`. When set, the listed columns are used to build the HDP _tree layer_: samples are grouped hierarchically by those categorical features and the grouping is passed to the de novo signature extraction. It requires `features_table` and `features_unique_identifier` to be set as well. See [Mutational signatures](metrics.md#5-mutational-processes-profiles-and-signatures) for what the grouping does.
 
 #### Example features file and parameters
 
@@ -97,8 +100,11 @@ params {
     features_table_separator    = 'comma'
     features_unique_identifier  = 'SAMPLE_ID'
     features_groups_list        = "[ ["BLADDER_LOCATION"], ["BLADDER_LOCATION", "SEX"], ["BLADDER_LOCATION", "SEX", "SMOKING_STATUS"] ]"
+    signatures_features         = 'BLADDER_LOCATION,SEX,SMOKING_STATUS'
 }
 ```
+
+With the parameters above, the HDP signature extraction receives a tree layer with these grouping levels: `BLADDER_LOCATION` → `SEX` → `SMOKING_STATUS`.
 
 ### Gene groups
 
