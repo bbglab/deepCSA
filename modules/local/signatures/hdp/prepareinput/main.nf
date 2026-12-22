@@ -23,6 +23,8 @@ process PREPARE_INPUT {
     def unique_identifier = task.ext.features_unique_identifier ?: ""
     def separator = task.ext.features_separator == 'comma' ? ',' : task.ext.features_separator == 'tab' ? "\\t" : "\\t"
     def use_features = (task.ext.features_groups && unique_identifier) ? "\'TRUE\'" : "\'FALSE\'"
+    // Strip quotes so the value can be safely embedded in an R string literal.
+    def features_groups_list_clean = features_groups_list.replace('"', '').replace("'", '')
     """
     # First, create an R script
     cat <<EOF > process_data.R
@@ -48,7 +50,7 @@ process PREPARE_INPUT {
     colnames(data) <- c("sample", "individual")
     if (${use_features} != 'FALSE') {
         features_table = read.table("${features_groups_file}", header = TRUE, sep = "${separator}", check.names = FALSE)
-        features_cols = trimws(unlist(strsplit("${features_groups_list}", ",")))
+        features_cols = trimws(unlist(strsplit("${features_groups_list_clean}", ",")))
         features_cols = gsub('"', '', features_cols)
         features_cols = features_cols[features_cols %in% colnames(features_table)]
         print(features_cols)
