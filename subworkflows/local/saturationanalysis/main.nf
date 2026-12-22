@@ -1,5 +1,5 @@
 include { PLOT_SATURATION_PROPORTIONS as PLOTSATURATIONPROPORTIONS  } from '../../../modules/local/plot/saturation/proportions/main'
-include { COMPUTE_SATURATION_KINETICS as SATURATIONKINETICS         } from '../../../modules/local/saturation_kinetics/compute/main'
+include { COMPUTE_SATURATION_KINETICS as SATURATIONKINETICS         } from '../../../modules/local/plot/saturation/kinetics/main'
 
 
 workflow SATURATION_ANALYSIS {

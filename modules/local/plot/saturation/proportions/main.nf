@@ -22,7 +22,7 @@ process PLOT_SATURATION_PROPORTIONS {
     prefix = "${meta.id}${prefix}"
     """
     mkdir ${prefix}.plots
-    plot_gene_saturation_percentage.py \\
+    saturation_percentage.py \\
                     --rich-panel ${captured_panel_rich} \\
                     --expanded-panel ${expanded_panel} \\
                     --consensus-panel ${panel_file} \\
