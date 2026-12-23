@@ -24,7 +24,7 @@ process PREPARE_INPUT {
     def separator = task.ext.features_separator == 'comma' ? ',' : task.ext.features_separator == 'tab' ? "\\t" : "\\t"
     def use_features = (task.ext.features_groups && unique_identifier) ? "\'TRUE\'" : "\'FALSE\'"
     // Strip quotes so the value can be safely embedded in an R string literal.
-    def features_groups_list_clean = features_groups_list.replace('"', '').replace("'", '')
+    def features_groups_list_clean = features_groups_list.replace('"', '').replace("'", '').replace("[", '').replace("]", '')
     """
     # First, create an R script
     cat <<EOF > process_data.R
