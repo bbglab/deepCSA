@@ -205,7 +205,7 @@ workflow DEEPCSA {
         INPUTMAF2VCF( maf_input )
         INPUTMAF2VCF.out.vcf_files
             .flatten()
-            .map { vcf -> 
+            .map { vcf ->
                 def meta = [:]
                 meta.id = vcf.baseName
                 return [ meta, vcf ]
@@ -267,6 +267,7 @@ workflow DEEPCSA {
 
     ANNOTATEDEPTHS(DEPTHANALYSIS.out.depths,
                     CREATEPANELS.out.all_panel,
+                    CREATEPANELS.out.all_consensus_panel,
                     TABLE2GROUP.out.json_allgroups,
                     MUT_PREPROCESSING.out.mask_matrix,
                     file(params.input)
@@ -278,18 +279,18 @@ workflow DEEPCSA {
         DOWNSAMPLEDEPTHS(annotated_depths_full)
         annotated_depths = DOWNSAMPLEDEPTHS.out.downsampled_depths
 
-        DOWNSAMPLEDEPTHSALLSAMPLES(ANNOTATEDEPTHS.out.all_samples_depths)
+        DOWNSAMPLEDEPTHSALLSAMPLES(ANNOTATEDEPTHS.out.all_samples_consensus_depths)
         all_samples_indv_annotated_depths = DOWNSAMPLEDEPTHSALLSAMPLES.out.downsampled_depths
     } else {
         annotated_depths = annotated_depths_full
-        all_samples_indv_annotated_depths = ANNOTATEDEPTHS.out.all_samples_depths
+        all_samples_indv_annotated_depths = ANNOTATEDEPTHS.out.all_samples_consensus_depths
     }
 
     if (params.extended_depths_summary){
-        PLOTDEPTHSALLCONS(ANNOTATEDEPTHS.out.all_samples_depths, CREATEPANELS.out.all_consensus_bed, CREATEPANELS.out.all_consensus_panel)
+        PLOTDEPTHSALLCONS(ANNOTATEDEPTHS.out.all_samples_consensus_depths, CREATEPANELS.out.all_consensus_bed, CREATEPANELS.out.all_consensus_panel)
         PLOTDEPTHSEXONS(ANNOTATEDEPTHS.out.all_samples_depths, CREATEPANELS.out.exons_bed, CREATEPANELS.out.exons_panel)
     }
-    PLOTDEPTHSEXONSCONS(ANNOTATEDEPTHS.out.all_samples_depths, CREATEPANELS.out.exons_consensus_bed, CREATEPANELS.out.exons_consensus_panel)
+    PLOTDEPTHSEXONSCONS(ANNOTATEDEPTHS.out.all_samples_consensus_depths, CREATEPANELS.out.exons_consensus_bed, CREATEPANELS.out.exons_consensus_panel)
 
     // ANALYZEDEPTHSGROUPS should run only when user defines a group list
     if (params.features_groups_list) {
@@ -298,7 +299,7 @@ workflow DEEPCSA {
 
     // Enrich regions in consensus panels
     ENRICHPANELS(MUT_PREPROCESSING.out.mutations_all_samples,
-                 ANNOTATEDEPTHS.out.all_samples_depths,
+                 ANNOTATEDEPTHS.out.all_samples_consensus_depths,
                  CREATEPANELS.out.all_consensus_panel,
                  CREATEPANELS.out.nonprot_consensus_panel,
                  CREATEPANELS.out.prot_consensus_panel,
@@ -432,7 +433,7 @@ workflow DEEPCSA {
         EXPECTEDMUTATEDCELLS(MUT_PREPROCESSING.out.mutations_all_samples,
                                 CREATEPANELS.out.exons_consensus_bed,
                                 CREATEPANELS.out.exons_consensus_panel,
-                                ANNOTATEDEPTHS.out.all_samples_depths,
+                                ANNOTATEDEPTHS.out.all_samples_consensus_depths,
                                 CREATEPANELS.out.full_panel_annotated
                                 )
     }
@@ -613,7 +614,7 @@ workflow DEEPCSA {
         SIGPROMATRIXGENERATOR.out.matrix_ID83
         .map{ it -> [ [id:"all_samples"], "indels", it] }
         .set{ indels_matrix }
-        
+
         SIGPROFILERASSIGNMENTINDELS(indels_matrix, cosmic_indel_ref)
 
         // Signature Analysis
@@ -678,7 +679,7 @@ workflow DEEPCSA {
                         all_mutdensities_file.first(),
                         all_adjusted_mutdensities_file,
                         site_comparison_results,
-                        ANNOTATEDEPTHS.out.all_samples_depths.first(),
+                        ANNOTATEDEPTHS.out.all_samples_consensus_depths.first(),
                         TABLE2GROUP.out.json_samples.first(),
                         TABLE2GROUP.out.json_allgroups.first(),
 

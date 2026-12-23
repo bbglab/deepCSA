@@ -748,6 +748,13 @@
                     "fa_icon": "fas fa-book",
                     "help_text": ""
                 },
+                "depths_chunk_size": {
+                    "type": "integer",
+                    "description": "Number of depth rows processed per chunk when annotating depths. Lower values reduce peak memory usage.",
+                    "default": 100000,
+                    "fa_icon": "fas fa-book",
+                    "help_text": ""
+                },
                 "blacklist_mutations": {
                     "type": "string",
                     "format": "file-path",
