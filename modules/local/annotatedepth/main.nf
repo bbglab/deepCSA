@@ -2,7 +2,7 @@ process ANNOTATE_DEPTHS {
     tag "${meta.id}"
 
     label 'deepcsa_core'
-    
+
     input:
     tuple val(meta) , path(depths)
     tuple val(meta2), path(panel_all)
@@ -22,15 +22,16 @@ process ANNOTATE_DEPTHS {
     def chunk_size = task.ext.chunk_size ?: 100000
     """
     cut -f 1,2,9 ${panel_all} | uniq > ${panel_all}.contexts
+    cut -f 1,2 ${consensus_panel} | uniq > ${consensus_panel}.contexts
     depths_merge_annotation.py \\
         --annotation ${panel_all}.contexts \\
         --depths ${depths} \\
         --json_file ${json_groups} \\
         --mask-matrix ${mask_matrix} \\
-        --consensus-panel ${consensus_panel} \\
+        --consensus-panel ${consensus_panel}.contexts \\
         --chunk-size ${chunk_size} \\
         --input-csv ${input_csv}
-        
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         python: \$(python --version | sed 's/Python //g')
