@@ -109,6 +109,7 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   ├── saturation_kinetics
 │   └── interindividual_variability
 ├── qc
+│   ├── summary_QC.pdf             # run summary: start here
 │   ├── trinucleotide_proportions
 │   │   └── samples                # per-sample trinucleotide composition plots
 │   ├── mutational_profiles_comparison
@@ -121,7 +122,8 @@ The directory tree below shows the maximum diversity of outputs the pipeline can
 │   │   ├── compare_dnds_values    # omega vs global-loc vs dNdScv comparison
 │   │   └── omega_flagged          # genes/samples with unstable omega estimates
 │   ├── evaluate_omega_globalloc
-│   └── contamination
+│   ├── contamination
+│   └── mutation_filtering         # pre/post filtering comparison (prepost.*)
 ├── processing_files
 │   ├── input_vcfs                 # per-sample VCFs (when --input_maf is used)
 │   ├── all_possible_sites
@@ -170,8 +172,6 @@ Annotates the VCFs with Ensembl VEP, converts them to MAF, computes VAFs, merges
 - `mutations/germline_somatic/` — all calls with their germline/somatic label, before cleaning.
 - `plots/mutations_summary/` — PDFs with per-sample/per-gene mutation counts, filter statistics, and the distribution of mutations per number of mutated reads (overall and per mutation type).
 - `germline` includes basic analysis done with the germline mutations of each sample
-
-<!-- Once we have it, we should add the filtering reports in this section -->
 
 ## Basic analysis
 
@@ -273,6 +273,7 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 
 ### Outputs
 
+- `qc/summary_QC.pdf` — one report to read first, produced by `SUMMARY_QC` (`bin/qc_summary.py`): how the run was set up; depth per sample and per gene; mutation density per sample and per gene, and density vs depth (when mutation density was computed); and, on the last page, mutation filtering: % of calls removed per sample and per gene, hotspot mutations removed per sample (whatever the reason) and the 10 hotspot mutations removed in the most samples, each with the reason that removes it in most of them (with `--hotspots_annotation`), pointing to `qc/mutation_filtering/` for the details. Outliers are shown in red and named.
 - `qc/trinucleotide_proportions/` — trinucleotide composition of the panel and of each sample, used to check that the mutational opportunity of the cohort matches the reference panel.
 - `qc/mutational_profiles_comparison/` — similarity of mutational profiles across samples (clustermap).
 - `qc/mutdensityqc/` — density distributions per sample and per gene.
@@ -287,6 +288,12 @@ A `qc/` umbrella collects all the quality-control views; `qc/metrics_vs_depth/` 
 - `qc/evaluate_omega_globalloc/omega_qc.progressive_samples.png` and `omega_qc.progressive_genes.png` — how the agreement evolves as samples/genes are added.
 - `qc/evaluate_omega_globalloc/omega_qc.per_gene_separated.pdf` and `omega_qc.per_sample_separated.pdf` — one page per gene / per sample. -->
 - `qc/contamination/` — cross-sample contamination estimates.
+- `qc/mutation_filtering/` — pre/post filtering comparison, produced by `FILTERING_REPORT` (`bin/qc_pre_post_mut_filtering.py`). Each call gets a status: `pass` (kept), `filtered` (removed and flagged by a filter criterion), `removed_other` (removed without any flag, e.g. blacklist or downsampling) or `not_covered` (outside the consensus panel).
+  - `prepost.mutations.tsv.gz` — one row per call of the pre-filter MAF with its status, the criteria that flag it, and whether its mutation is kept in some samples and removed in others.
+  - `prepost.counts.tsv` — calls before (`PRE`, inside the panel) and after (`POST`) filtering for the cohort, each sample and each gene, with the proportion removed.
+  - `prepost.criteria.tsv` — per filter criterion, in the configured order: calls it flags, calls it removes when the criteria are applied in order, calls left, and calls flagged by it alone.
+  - `prepost.hotspots_removed.tsv` — removed calls at a hotspot, per sample (only with `--hotspots_annotation`).
+  - `prepost.report.pdf` — where the calls go, consequences of the calls outside the panel, hotspot calls removed per sample, the 20 most recurrent kept mutations (split by mutant reads per sample), overlap between criteria, and VAF vs `VAF_AM` of the removed calls, overall and per criterion.
 
 ### Examples
 
