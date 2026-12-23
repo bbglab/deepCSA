@@ -30,7 +30,7 @@
 
   > Martincorena I, et al. (2017) Universal Patterns of Selection in Cancer and Somatic Tissues. Cell. http://www.cell.com/cell/fulltext/S0092-8674(17)31136-4
 
-- Pfam 
+- Pfam
 
   > Jaina Mistry, Sara Chuguransky, Lowri Williams, Matloob Qureshi, Gustavo A Salazar, Erik L L Sonnhammer, Silvio C E Tosatto, Lisanna Paladin, Shriya Raj, Lorna J Richardson, Robert D Finn, Alex Bateman, Pfam: The protein families database in 2021, Nucleic Acids Research, Volume 49, Issue D1, 8 January 2021, Pages D412–D419, https://doi.org/10.1093/nar/gkaa913
 
@@ -70,11 +70,10 @@
   > Repository: https://github.com/AlexandrovLab/SigProfilerAssignment  
   > Repository: https://github.com/AlexandrovLab/SigProfilerMatrixGenerator
 
-
 - **HDP (Hierarchical Dirichlet Processes)**
 
   > https://github.com/nicolaroberts/hdp
-  >   Roberts, N. D. (2018). Patterns of somatic genome rearrangement in human cancer. https://doi.org/10.17863/CAM.22674
+  > Roberts, N. D. (2018). Patterns of somatic genome rearrangement in human cancer. https://doi.org/10.17863/CAM.22674
 
 - **OncodriveFML**
 
@@ -89,8 +88,6 @@
 - **Omega (dN/dS)**
 
   > Repository: https://github.com/bbglab/omega (see repository for citation details)
-
-
 
 ## Software packaging/containerisation tools
 

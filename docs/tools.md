@@ -83,9 +83,9 @@ In the context of bulk-ultradeep sequencing, there are several factors that can 
 
 We would like to define a way to compute the mutation density that corrects for potential confounders like depth and triplet content, thus rendering the estimates more comparable. For example, the missense sites in gene A may imply that more missense mutations per site are observed than in gene B, even if both genes are subject to the same exact mutational process.
 
-Given a collection $\mathcal{C}=\\{i\\}$ of mutation sites (e.g. missense mutations) and a number of mutations $m$ observed in this context, we would like to come up with an expression of the type $m/L$, where $L$ denotes the effective number of sites. 
+Given a collection $\mathcal{C}=\\{i\\}$ of mutation sites (e.g. missense mutations) and a number of mutations $m$ observed in this context, we would like to come up with an expression of the type $m/L$, where $L$ denotes the effective number of sites.
 
-Assuming even depth $D$ for simplicity, the current *flat method* would simply take :
+Assuming even depth $D$ for simplicity, the current _flat method_ would simply take :
 
 ```math
 L=\frac{1}{3}\cdot|\mathcal{C}|\cdot D
@@ -224,9 +224,9 @@ The 96-context profile that feeds the signature analyses can be built with two c
 selected by `profile_expanded`:
 
 - `profile_expanded = false` (default) — **unique** counting: every mutation contributes `1` to
-  its trinucleotide context, so the profile is a distribution over *mutations*.
+  its trinucleotide context, so the profile is a distribution over _mutations_.
 - `profile_expanded = true` — **multiple** counting: every mutation is weighted by its
-  `ALT_DEPTH`, so the profile is a distribution over *mutated molecules*. `ALT_DEPTH` is capped
+  `ALT_DEPTH`, so the profile is a distribution over _mutated molecules_. `ALT_DEPTH` is capped
   at its 99.5th percentile across the cohort first, so that a single very deep position cannot
   dominate the profile.
 
@@ -242,21 +242,21 @@ deepCSA defines container images directly in module files and `conf/modules.conf
 
 Key images used by the pipeline:
 
-| Component | Image |
-| --- | --- |
-| Core utilities | `docker.io/bbglab/deepcsa-core:0.1.0` |
-| Panel BED tools | `docker.io/bbglab/deepcsa_bed:latest` |
-| Omega | `docker.io/bbglab/omega:0.2.1` |
-| Omega with covariates | `docker.io/ferriolcalvet/omegacovariates:v0.1.0` |
-| Oncodrive3D | `docker.io/bbglab/oncodrive3d:1.0.5` |
-| Oncodrive3D (ChimeraX plots) | `docker.io/spellegrini87/oncodrive3d_chimerax:latest` |
-| OncodriveFML | `docker.io/ferriolcalvet/oncodrivefml:latest` |
-| OncodriveCLUSTL | `docker.io/ferriolcalvet/oncodriveclustl:latest` |
-| SigProfilerAssignment | `docker.io/ferriolcalvet/sigprofiler_assignment:1.1.3` |
-| SigProfilerMatrixGenerator | `docker.io/ferriolcalvet/sigprofilermatrixgenerator:1.3.5` |
-| mSigHdp (HDP) | `docker.io/ferriolcalvet/msighdp:latest` |
-| bbgregressions | `docker.io/rblancomi/bbgregressions:dev` |
-| Ensembl VEP | `biocontainers/ensembl-vep:111.0--pl5321h2a3209d_0` (version depends on `vep_cache_version`) |
-| SAMtools | `biocontainers/samtools:1.18--h50ea8bc_1` |
+| Component                    | Image                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------- |
+| Core utilities               | `docker.io/bbglab/deepcsa-core:0.1.0`                                                        |
+| Panel BED tools              | `docker.io/bbglab/deepcsa_bed:latest`                                                        |
+| Omega                        | `docker.io/bbglab/omega:0.2.1`                                                               |
+| Omega with covariates        | `docker.io/ferriolcalvet/omegacovariates:v0.1.0`                                             |
+| Oncodrive3D                  | `docker.io/bbglab/oncodrive3d:1.0.5`                                                         |
+| Oncodrive3D (ChimeraX plots) | `docker.io/spellegrini87/oncodrive3d_chimerax:latest`                                        |
+| OncodriveFML                 | `docker.io/ferriolcalvet/oncodrivefml:latest`                                                |
+| OncodriveCLUSTL              | `docker.io/ferriolcalvet/oncodriveclustl:latest`                                             |
+| SigProfilerAssignment        | `docker.io/ferriolcalvet/sigprofiler_assignment:1.1.3`                                       |
+| SigProfilerMatrixGenerator   | `docker.io/ferriolcalvet/sigprofilermatrixgenerator:1.3.5`                                   |
+| mSigHdp (HDP)                | `docker.io/ferriolcalvet/msighdp:latest`                                                     |
+| bbgregressions               | `docker.io/rblancomi/bbgregressions:dev`                                                     |
+| Ensembl VEP                  | `biocontainers/ensembl-vep:111.0--pl5321h2a3209d_0` (version depends on `vep_cache_version`) |
+| SAMtools                     | `biocontainers/samtools:1.18--h50ea8bc_1`                                                    |
 
 To override any image, set `process.container` or the relevant module label in your `nextflow.config`.

@@ -116,6 +116,12 @@
                     "description": "String in list format defining the variables that have to be used for grouping samples.",
                     "help_text": "This is required when the features_table dataset wants to be used.",
                     "fa_icon": "far fa-file-code"
+                },
+                "signatures_features": {
+                    "type": "string",
+                    "description": "String in list format defining the variables that have to be used for grouping samples for the signatures analysis.",
+                    "help_text": "This is required when the features_table dataset wants to be used and signatures analysis is set to true.",
+                    "fa_icon": "far fa-file-code"
                 }
             }
         },
@@ -311,9 +317,10 @@
                     "description": "Do you want to run mutationdensity?",
                     "fa_icon": "fas fa-book"
                 },
-                "plot_depths": {
+                "extended_depths_summary": {
                     "type": "boolean",
-                    "description": "Do you want to plot the depths within each gene?",
+                    "description": "Do you want to generate an extended summary of the depths within each gene?",
+                    "help_text": "Turning on this option increases substantially the runtime of the depths summary step and is not recommended by default.",
                     "fa_icon": "fas fa-book"
                 },
                 "chromosome_region_file": {
@@ -376,6 +383,12 @@
                     "description": "Do you want to run omega_multi?",
                     "fa_icon": "fas fa-book"
                 },
+                "omega_multi_eff_alt_depth": {
+                    "type": "boolean",
+                    "description": "Use the effective ALT depth (cohort-capped ALT_DEPTH) as the mutation count for omega_multi.",
+                    "fa_icon": "fas fa-book",
+                    "help_text": "When true, omega_multi weights each mutation by EFFECTIVE_ALT_DEPTH, i.e. ALT_DEPTH capped at the cohort-wide percentile computed by the EFFECTIVE_ALT_DEPTH process. When false (default), the former behaviour is restored and the raw ALT_DEPTH column is used instead. Only applies when omega_multi is enabled."
+                },
                 "omega_globalloc": {
                     "type": "boolean",
                     "description": "Do you want to run omega with the globalloc mode?",
@@ -427,7 +440,7 @@
                     "type": "boolean",
                     "description": "Do you want to run positive selection metrics with non-protein affecting mutational profile?",
                     "fa_icon": "fas fa-book",
-                    "hidden" : true,
+                    "hidden": true,
                     "help_text": "Do you want to run positive selection metrics with non-protein affecting mutational profile?"
                 },
                 "dnds": {
@@ -466,6 +479,12 @@
                     "fa_icon": "fas fa-book",
                     "default": true,
                     "help_text": "Do you want to generate summary plots only for the entire cohort (true) or also include the specific subgroups created (false)?"
+                },
+                "plot_saturation_analysis": {
+                    "type": "boolean",
+                    "description": "Generate saturation proportion and saturation kinetics plots and tables.",
+                    "fa_icon": "fas fa-book",
+                    "default": false
                 },
                 "regressions": {
                     "type": "boolean",
@@ -595,7 +614,7 @@
                 },
                 "profile_expanded": {
                     "type": "boolean",
-                    "description": "Do you want to compute the mutational profile counting each mutation weighted by its ALT_DEPTH (expanded) instead of counting each mutation only once (unique)?",
+                    "description": "Do you want to compute the mutational profile counting each mutation weighted by its EFFECTIVE_ALT_DEPTH (expanded) instead of counting each mutation only once (unique)?",
                     "fa_icon": "fas fa-book"
                 }
             }

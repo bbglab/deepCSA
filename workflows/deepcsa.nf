@@ -165,6 +165,8 @@ workflow DEEPCSA {
     all_adjusted_mutdensities_file  = channel.value(file("${projectDir}/assets/placeholder_no_file.tsv", checkIfExists: true))
     all_compiled_stabilities        = channel.empty()
     dndscv_table                    = channel.empty()
+    relative_mutabilities           = channel.empty()
+    omega_mutabilities              = channel.empty()
 
     // if the user wants to use custom gene groups, import the gene groups table
     // otherwise I am using the input csv as a dummy value channel
@@ -283,7 +285,7 @@ workflow DEEPCSA {
         all_samples_indv_annotated_depths = ANNOTATEDEPTHS.out.all_samples_depths
     }
 
-    if (params.plot_depths){
+    if (params.extended_depths_summary){
         PLOTDEPTHSALLCONS(ANNOTATEDEPTHS.out.all_samples_depths, CREATEPANELS.out.all_consensus_bed, CREATEPANELS.out.all_consensus_panel)
         PLOTDEPTHSEXONS(ANNOTATEDEPTHS.out.all_samples_depths, CREATEPANELS.out.exons_bed, CREATEPANELS.out.exons_panel)
     }
@@ -408,6 +410,7 @@ workflow DEEPCSA {
                         MUTPROFILEALL.out.profile,
                         CREATEPANELS.out.exons_consensus_panel
                         )
+        relative_mutabilities = MUTABILITYALL.out.mutability
         if (params.profilenonprot){
             MUTABILITYNONPROT(mutations_in_exons,
                                 annotated_depths,
@@ -493,6 +496,7 @@ workflow DEEPCSA {
                 CREATEPANELS.out.exons_consensus_panel,
                 group_keys_ch
                 )
+        omega_mutabilities = OMEGA.out.preprocessing_mutab
         positive_selection_results = positive_selection_results.join(OMEGA.out.results, remainder: true)
         all_compiled_omegas = OMEGA.out.all_compiled
         if (params.omega_mutabilities){
@@ -614,7 +618,7 @@ workflow DEEPCSA {
 
         // Signature Analysis
         if (params.profileall){
-            SIGNATURESALL(MUTPROFILEALL.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples)
+            SIGNATURESALL(MUTPROFILEALL.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples, features_table)
 
             somatic_mutations
             .join(SIGNATURESALL.out.mutation_probs)
@@ -623,13 +627,13 @@ workflow DEEPCSA {
 
         }
         if (params.profilenonprot){
-            SIGNATURESNONPROT(MUTPROFILENONPROT.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples)
+            SIGNATURESNONPROT(MUTPROFILENONPROT.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples, features_table)
         }
         if (params.profileexons){
-            SIGNATURESEXONS(MUTPROFILEEXONS.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples)
+            SIGNATURESEXONS(MUTPROFILEEXONS.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples, features_table)
         }
         if (params.profileintrons){
-            SIGNATURESINTRONS(MUTPROFILEINTRONS.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples)
+            SIGNATURESINTRONS(MUTPROFILEINTRONS.out.wgs_sigprofiler, cosmic_ref, TABLE2GROUP.out.json_samples, features_table)
         }
     }
 
@@ -685,7 +689,10 @@ workflow DEEPCSA {
                         seqinfo_df,
                         CREATEPANELS.out.domains_in_panel,
                         ENRICHPANELS.out.dna2protein_mapping_depth_exons,
-                        group_keys_ch
+                        group_keys_ch,
+                        annotated_depths,
+                        omega_mutabilities,
+                        MUT_PREPROCESSING.out.clean_maf_all_samples
                         )
     }
 
